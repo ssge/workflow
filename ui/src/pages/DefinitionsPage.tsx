@@ -1,141 +1,112 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { apiPath, getJSON, objectText, type Page } from '../api';
-import { useCommand } from '../command';
-import { ErrorNote, Receipt, Time } from '../components';
-import { useResource } from '../resource';
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
+import { listDefinitions } from '@/lib/api';
+import { Time, ZoneHint } from '@/lib/time';
+import { ErrorNote, Heading, Hint, Loading, Pager, Screen, stackedTable, Toolbar } from '@/components/app/common';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-type Version = { processKey: string; version: number; label: string; createdAt: string };
+export function versionsPath(processKey: string) {
+  return `/definitions/${encodeURIComponent(processKey)}`;
+}
 
-// Without a definitions catalog API the operator looks a process key up.
+export function bpmnPath(processKey: string, version: number) {
+  return `/definitions/${encodeURIComponent(processKey)}/versions/${version}/bpmn`;
+}
+
+// Screen 04: one row per published process key, with its current head.
 export function DefinitionsPage() {
-  const [params, setParams] = useSearchParams();
-  const processKey = params.get('processKey') ?? '';
-  const [lookup, setLookup] = useState(processKey);
-  const [starting, setStarting] = useState(false);
-  const startButton = useRef<HTMLButtonElement>(null);
-  const versions = useResource(processKey ? async signal => {
-    const items: Version[] = [];
-    let cursor: string | null = null;
-    // Read every page so the current head is shown even when it is not first.
-    do {
-      const query: string = cursor ? `?limit=200&cursor=${encodeURIComponent(cursor)}` : '?limit=200';
-      const page: Page<Version> = await getJSON<Page<Version>>(`${apiPath('definitions', processKey, 'versions')}${query}`, signal);
-      items.push(...page.items);
-      cursor = page.nextCursor;
-    } while (cursor);
-    return items;
-  } : null, [processKey]);
+  const [cursors, setCursors] = useState<string[]>([]);
+  const cursor = cursors[cursors.length - 1];
+  const definitions = useQuery({
+    queryKey: ['definitions', cursor],
+    queryFn: ({ signal }) => listDefinitions(cursor, signal),
+    placeholderData: keepPreviousData,
+  });
+  const items = definitions.data?.items ?? [];
 
+  return (
+    <Screen crumbs={[{ label: 'Workflow', to: '/' }, { label: 'Definitions' }]} role="Operator">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Heading>Definitions</Heading>
+        <Toolbar>
+          <Button asChild><Link to="/definitions/deploy"><Plus aria-hidden="true" />Deploy bundle</Link></Button>
+          <Button type="button" variant="outline" onClick={() => (cursors.length ? setCursors([]) : void definitions.refetch())} disabled={definitions.isFetching}>
+            <RefreshCw aria-hidden="true" />Refresh
+          </Button>
+        </Toolbar>
+      </div>
+      <ZoneHint exactToggle />
+      <ErrorNote error={definitions.error} stale={Boolean(definitions.data)} onRetry={() => void definitions.refetch()} />
+      {definitions.isPending && <Loading />}
+      {definitions.data && items.length === 0 && !cursor && (
+        <div className="rounded-md border border-dashed p-6 text-center">
+          <p className="font-medium">No definitions deployed.</p>
+          <Button asChild variant="link"><Link to="/definitions/deploy">Deploy a bundle</Link></Button>
+        </div>
+      )}
+      {items.length > 0 && (
+        <Table className={stackedTable} aria-busy={definitions.isFetching}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Process key</TableHead>
+              <TableHead>Current version</TableHead>
+              <TableHead>Published</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map(definition => (
+              <TableRow key={definition.processKey}>
+                <TableCell data-label="Process key">
+                  <div className="flex flex-col">
+                    <Link className="font-semibold text-primary underline" to={versionsPath(definition.processKey)}>
+                      {definition.processKey}<span aria-hidden="true"> →</span>
+                    </Link>
+                    {definition.processName && <span className="text-xs text-muted-foreground">{definition.processName}</span>}
+                  </div>
+                </TableCell>
+                <TableCell data-label="Current version">v{definition.currentVersion}</TableCell>
+                <TableCell data-label="Published"><Time value={definition.publishedAt} /></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {definitions.data && (
+        <Pager
+          hasPrevious={cursors.length > 0}
+          next={definitions.data.nextCursor}
+          onFirst={() => setCursors([])}
+          onNext={next => setCursors(current => [...current, next])}
+          end="End of definitions · ascending process key"
+        />
+      )}
+      <FindVersions />
+    </Screen>
+  );
+}
+
+function FindVersions() {
+  const navigate = useNavigate();
+  const [processKey, setProcessKey] = useState('');
   const find = (event: FormEvent) => {
     event.preventDefault();
-    const key = lookup.trim();
-    if (!key) return;
-    if (key === processKey) void versions.reload();
-    else setParams({ processKey: key });
+    const key = processKey.trim();
+    if (key) navigate(versionsPath(key));
   };
-  const head = versions.data?.find(version => version.label === 'CURRENT');
-
   return (
-    <section>
-      <h1>Definitions</h1>
-      <div className="toolbar">
-        <Link className="button" to="/definitions/deploy">Deploy bundle</Link>
+    <form onSubmit={find} className="flex flex-wrap items-end gap-2 border-t pt-4" aria-labelledby="find-versions">
+      <p id="find-versions" className="w-full text-sm font-semibold">Open a definition by key</p>
+      <div className="grid gap-1.5">
+        <Label htmlFor="definition-key">Process key</Label>
+        <Input id="definition-key" className="w-64" value={processKey} autoComplete="off" spellCheck={false} onChange={event => setProcessKey(event.target.value)} />
       </div>
-      <form className="filters" onSubmit={find}>
-        <div className="field">
-          <label htmlFor="definition-key">Process key</label>
-          <input id="definition-key" value={lookup} onChange={event => setLookup(event.target.value)} autoComplete="off" />
-        </div>
-        <button type="submit" disabled={!lookup.trim()}>Find versions</button>
-      </form>
-      {versions.loading && <p className="muted" aria-live="polite">Loading…</p>}
-      <ErrorNote error={versions.error} onRetry={() => void versions.reload()} />
-      {processKey && versions.data && (
-        <>
-          <div className="section-head">
-            <h2>{processKey}</h2>
-            <button type="button" ref={startButton} className="primary" onClick={() => setStarting(true)} disabled={!head}>Start instance</button>
-          </div>
-          {versions.data.length === 0 ? <p>No versions published for this key.</p> : (
-            <table>
-              <thead>
-                <tr><th scope="col">Version</th><th scope="col">Lifecycle</th><th scope="col">Published</th><th scope="col">Instances</th></tr>
-              </thead>
-              <tbody>
-                {versions.data.map(version => (
-                  <tr key={version.version}>
-                    <td>v{version.version}</td>
-                    <td>{version.label}</td>
-                    <td><Time value={version.createdAt} /></td>
-                    <td><Link to={`/instances?processKey=${encodeURIComponent(version.processKey)}&version=${version.version}`}>Instances of v{version.version}</Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <p className="muted">Ascending version. Use the lifecycle label returned by the server.</p>
-        </>
-      )}
-      {starting && head && (
-        <StartDialog processKey={processKey} head={head.version} onClose={() => {
-          setStarting(false);
-          requestAnimationFrame(() => startButton.current?.focus());
-        }} />
-      )}
-    </section>
+      <Button type="submit" variant="outline" disabled={!processKey.trim()}>Find versions<ArrowRight aria-hidden="true" /></Button>
+      <Hint className="w-full">Exact process key; opens its version history.</Hint>
+    </form>
   );
 }
-
-function StartDialog({ processKey, head, onClose }: { processKey: string; head: number; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [variables, setVariables] = useState('');
-  const [problem, setProblem] = useState<string>();
-  const command = useCommand('start');
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    let text: string | undefined;
-    try {
-      text = objectText(variables, 'Initial variables');
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    setProblem(undefined);
-    const body = text === undefined
-      ? JSON.stringify({ processKey })
-      : `{"processKey":${JSON.stringify(processKey)},"variables":${text}}`;
-    void command.submit(apiPath('instances'), body);
-  };
-
-  return (
-    <dialog ref={ref} aria-labelledby="start-title" onCancel={event => { event.preventDefault(); if (!command.busy) onClose(); }}>
-      <form onSubmit={submit}>
-        <h2 id="start-title">Start instance</h2>
-        <p className="muted">Starts {processKey} on the current head (last observed v{head}). The instance uses whatever version is current when it is created.</p>
-        <label htmlFor="start-variables">Initial variables</label>
-        <textarea id="start-variables" className="mono" rows={5} value={variables} placeholder='{"amount": 6}' spellCheck={false}
-          aria-describedby="start-variables-help" disabled={command.busy} onChange={event => setVariables(event.target.value)} />
-        <p id="start-variables-help" className="muted">JSON object, optional.</p>
-        {problem && <p className="error" role="alert">{problem}</p>}
-        <Receipt state={command.state} onResume={command.resume} onRetry={command.retry} success={operation => {
-          const result = operation.result as { instanceId?: string; version?: number } | undefined;
-          return result?.instanceId
-            ? <p>Created <Link to={`/instances/${encodeURIComponent(result.instanceId)}`}>{result.instanceId}</Link> on v{result.version}.</p>
-            : null;
-        }} />
-        <div className="toolbar">
-          <button type="button" onClick={onClose} disabled={command.busy}>{command.state.phase === 'idle' ? 'Cancel' : 'Close'}</button>
-          <button type="submit" className="primary" disabled={command.busy}>Start instance</button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
-

@@ -1,17 +1,21 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ApiError, getJSON, operationByKeyPath, operationPath, waitForOperation, type Operation } from '../api';
-import { ErrorDetails, ErrorNote } from '../components';
+import { useQuery } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
+import { ApiError, getJSON, operationByKeyPath, operationPath, type Operation } from '@/lib/api';
+import { ErrorDetails, ErrorNote, Heading, Hint, Loading, Note, Screen, StatusBadge } from '@/components/app/common';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 
 type By = 'operationId' | 'key';
-type Lookup = { by: By; value: string; nonce: number };
-type Outcome =
-  | { kind: 'loading' }
-  | { kind: 'found'; operation: Operation; polling: boolean }
-  | { kind: 'missing' }
-  | { kind: 'error'; error: unknown };
+type Lookup = { by: By; value: string; startedAt: number };
 
-// Recovers a receipt by operation ID or by the producer's idempotency key.
+const pollTimeoutMs = 120_000;
+
+// Screen 17: recovers a receipt by operation ID or by the producer's
+// idempotency key (encoded as one path segment). There is no receipt list.
 export function ReceiptsPage() {
   const [params, setParams] = useSearchParams();
   const initialBy: By = params.has('key') ? 'key' : 'operationId';
@@ -19,83 +23,79 @@ export function ReceiptsPage() {
   const [value, setValue] = useState(params.get(initialBy) ?? '');
   const [lookup, setLookup] = useState<Lookup | null>(() => {
     const initial = params.get(initialBy);
-    return initial ? { by: initialBy, value: initial, nonce: 0 } : null;
+    return initial ? { by: initialBy, value: initial, startedAt: Date.now() } : null;
   });
-  const [outcome, setOutcome] = useState<Outcome>();
-
-  useEffect(() => {
-    if (!lookup) return;
-    const abort = new AbortController();
-    setOutcome({ kind: 'loading' });
-    (async () => {
-      try {
-        const path = lookup.by === 'key' ? operationByKeyPath(lookup.value) : operationPath(lookup.value);
-        const operation = await getJSON<Operation>(path, abort.signal);
-        if (operation.status !== 'PENDING') {
-          setOutcome({ kind: 'found', operation, polling: false });
-          return;
-        }
-        setOutcome({ kind: 'found', operation, polling: true });
-        const terminal = await waitForOperation(operation.operationId, abort.signal);
-        setOutcome({ kind: 'found', operation: terminal, polling: false });
-      } catch (error) {
-        if (abort.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 404) setOutcome({ kind: 'missing' });
-        else setOutcome(current => (current?.kind === 'found' ? { ...current, polling: false } : { kind: 'error', error }));
-      }
-    })();
-    return () => abort.abort();
-  }, [lookup]);
 
   const find = (event: FormEvent) => {
     event.preventDefault();
     const text = value.trim();
     if (!text) return;
-    setParams({ [by]: text });
-    setLookup(current => ({ by, value: text, nonce: (current?.nonce ?? 0) + 1 }));
+    setParams({ [by]: text }, { replace: true });
+    setLookup({ by, value: text, startedAt: Date.now() });
   };
 
   return (
-    <section>
-      <h1>Check a command</h1>
-      <form className="filters" onSubmit={find}>
-        <div className="field">
-          <label htmlFor="receipt-by">Look up by</label>
-          <select id="receipt-by" value={by} onChange={event => setBy(event.target.value as By)}>
-            <option value="operationId">Operation ID</option>
-            <option value="key">Idempotency key</option>
-          </select>
+    <Screen crumbs={[{ label: 'Workflow', to: '/' }, { label: 'Receipts' }]} role="Operator">
+      <Heading>Check a command</Heading>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={find}>
+        <div className="grid gap-1.5">
+          <Label htmlFor="receipt-by">Look up by</Label>
+          <NativeSelect id="receipt-by" value={by} onChange={event => setBy(event.target.value as By)}>
+            <NativeSelectOption value="operationId">Operation ID</NativeSelectOption>
+            <NativeSelectOption value="key">Idempotency key</NativeSelectOption>
+          </NativeSelect>
         </div>
-        <div className="field">
-          <label htmlFor="receipt-value">ID or producer key</label>
-          <input id="receipt-value" value={value} onChange={event => setValue(event.target.value)} autoComplete="off" spellCheck={false} />
+        <div className="grid min-w-64 flex-1 gap-1.5">
+          <Label htmlFor="receipt-value">ID or producer key</Label>
+          <Input id="receipt-value" className="font-mono" value={value} onChange={event => setValue(event.target.value)} autoComplete="off" spellCheck={false} />
         </div>
-        <button type="submit" disabled={!value.trim()}>Find</button>
+        <Button type="submit" disabled={!value.trim()}><Search aria-hidden="true" />Find</Button>
       </form>
-      {outcome?.kind === 'loading' && <p className="muted" aria-live="polite">Looking up…</p>}
-      {outcome?.kind === 'missing' && <p role="status">No receipt found for {lookup?.by === 'key' ? 'idempotency key' : 'operation'} {lookup?.value}.</p>}
-      {outcome?.kind === 'error' && <ErrorNote error={outcome.error} onRetry={() => setLookup(current => current && { ...current, nonce: current.nonce + 1 })} />}
-      {outcome?.kind === 'found' && <ReceiptCard operation={outcome.operation} polling={outcome.polling} onResume={() => setLookup(current => current && { ...current, nonce: current.nonce + 1 })} />}
-    </section>
+      {lookup && <ReceiptLookup key={`${lookup.by}:${lookup.value}:${lookup.startedAt}`} lookup={lookup}
+        onResume={() => setLookup({ ...lookup, startedAt: Date.now() })} />}
+    </Screen>
   );
 }
 
-function ReceiptCard({ operation, polling, onResume }: { operation: Operation; polling: boolean; onResume: () => void }) {
+function ReceiptLookup({ lookup, onResume }: { lookup: Lookup; onResume: () => void }) {
+  const receipt = useQuery({
+    queryKey: ['receipt', lookup.by, lookup.value, lookup.startedAt],
+    queryFn: ({ signal }) => getJSON<Operation>(lookup.by === 'key' ? operationByKeyPath(lookup.value) : operationPath(lookup.value), signal),
+    gcTime: 0,
+    refetchInterval: query => {
+      if (query.state.data?.status !== 'PENDING' || Date.now() - lookup.startedAt > pollTimeoutMs) return false;
+      return Math.min(200 * 2 ** query.state.dataUpdateCount, 2000);
+    },
+  });
+  const operation = receipt.data;
+
+  if (receipt.isPending) return <Loading label="Looking up…" />;
+  if (receipt.error instanceof ApiError && receipt.error.status === 404) {
+    return <Note role="status">No receipt found for {lookup.by === 'key' ? 'idempotency key' : 'operation'} <code>{lookup.value}</code>.</Note>;
+  }
+  if (!operation) return <ErrorNote error={receipt.error} onRetry={onResume} />;
+
   const result = operation.result as { instanceId?: string; processKey?: string; version?: number; revision?: number; taskId?: string } | undefined;
+  const polling = operation.status === 'PENDING' && receipt.isFetching;
+  const unconfirmed = operation.status === 'PENDING' && (Date.now() - lookup.startedAt > pollTimeoutMs || receipt.isError);
   return (
-    <div className={`card receipt receipt-${operation.status.toLowerCase()}`} role="status" aria-live="polite">
-      <p><strong>{operation.operationId}</strong> · {operation.status}</p>
+    <div role="status" aria-live="polite" className="max-w-xl space-y-2 rounded-lg border p-4">
+      <p className="flex flex-wrap items-center gap-2"><code className="font-semibold">{operation.operationId}</code> · <StatusBadge status={operation.status} /></p>
       {operation.status === 'PENDING' && (
         <>
-          <p className="muted">Accepted; waiting for a result. It is safe to leave and check this ID later.</p>
-          {!polling && <button type="button" onClick={onResume}>Resume lookup</button>}
+          <Hint>Accepted; waiting for a result. It is safe to leave and check this ID later.{polling && ' Checking…'}</Hint>
+          {unconfirmed && (
+            <Note tone="warn">Outcome not confirmed. <Button type="button" variant="link" className="h-auto p-0" onClick={onResume}>Resume lookup</Button></Note>
+          )}
         </>
       )}
       {operation.status === 'SUCCEEDED' && result && (
-        <ul>
-          {result.taskId && <li>Task {result.taskId}</li>}
-          {result.instanceId && <li>Instance <Link to={`/instances/${encodeURIComponent(result.instanceId)}`}>{result.instanceId}</Link></li>}
-          {result.processKey && <li>Process <Link to={`/definitions?processKey=${encodeURIComponent(result.processKey)}`}>{result.processKey}</Link>{result.version !== undefined && ` v${result.version}`}</li>}
+        <ul className="list-inside list-disc text-sm">
+          {result.taskId && <li>Task <Link className="underline" to={`/tasks/${encodeURIComponent(result.taskId)}`}>{result.taskId}</Link></li>}
+          {result.instanceId && <li>Instance <Link className="underline" to={`/instances/${encodeURIComponent(result.instanceId)}`}>{result.instanceId}</Link></li>}
+          {result.processKey && (
+            <li>Process <Link className="underline" to={`/definitions/${encodeURIComponent(result.processKey)}`}>{result.processKey}</Link>{result.version !== undefined && ` v${result.version}`}</li>
+          )}
           {result.revision !== undefined && <li>Committed r{result.revision}</li>}
         </ul>
       )}

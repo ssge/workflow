@@ -174,3 +174,143 @@ export function objectText(text: string, what: string): string | undefined {
   if (!isPlainObject(value)) throw new Error(`${what} must be a JSON object`);
   return jsonText(value);
 }
+
+export async function getOperation(id: string, signal?: AbortSignal): Promise<Operation> {
+  return getJSON<Operation>(operationPath(id), signal);
+}
+
+export type TaskStatus = 'OPEN' | 'COMPLETED' | 'CANCELLED';
+
+export type TaskSummary = {
+  taskId: string;
+  instanceId: string;
+  elementId: string;
+  processKey: string;
+  processName: string | null;
+  version: number;
+  status: TaskStatus;
+  createdAt: string;
+  dueAt: string | null;
+};
+
+export type FormComponent = {
+  type: string;
+  id?: string;
+  key?: string;
+  label?: string;
+  text?: string;
+  value?: string | null;
+  values?: { label: string; value: string }[];
+  action?: string;
+  layout?: { row?: string; columns?: number | null };
+};
+
+export type TaskView = TaskSummary & {
+  formId: string;
+  components: FormComponent[];
+  closedAt: string | null;
+  reason: string | null;
+};
+
+export type TaskSort = 'createdAsc' | 'createdDesc' | 'dueAsc';
+
+export type TaskQuery = {
+  status?: TaskStatus;
+  instanceId?: string;
+  elementId?: string;
+  sort?: TaskSort;
+  dueFrom?: string;
+  dueBefore?: string;
+  hasDueAt?: 'true' | 'false';
+  cursor?: string;
+};
+
+export function listTasks(query: TaskQuery, signal?: AbortSignal) {
+  return getJSON<Page<TaskSummary>>(withQuery(apiPath('tasks'), { ...query, sort: query.sort === 'createdAsc' ? undefined : query.sort }), signal);
+}
+
+export function getTask(id: string, signal?: AbortSignal) {
+  return getJSON<TaskView>(apiPath('tasks', id), signal);
+}
+
+export type DefinitionHead = {
+  processKey: string;
+  processName: string | null;
+  currentVersion: number;
+  publishedAt: string;
+};
+
+export type DefinitionVersion = {
+  processKey: string;
+  version: number;
+  label: string;
+  createdAt: string;
+  runningInstanceCount: number;
+};
+
+export type BpmnSource = { processKey: string; version: number; fileName: string; bpmnXml: string };
+
+export function listDefinitions(cursor: string | undefined, signal?: AbortSignal) {
+  return getJSON<Page<DefinitionHead>>(withQuery(apiPath('definitions'), { cursor }), signal);
+}
+
+export function listVersions(processKey: string, cursor: string | undefined, signal?: AbortSignal) {
+  return getJSON<Page<DefinitionVersion>>(withQuery(apiPath('definitions', processKey, 'versions'), { cursor }), signal);
+}
+
+export function getBpmn(processKey: string, version: number, signal?: AbortSignal) {
+  return getJSON<BpmnSource>(apiPath('definitions', processKey, 'versions', String(version), 'bpmn'), signal);
+}
+
+export type InstanceStatus = Instance['status'];
+
+export type InstanceSummary = {
+  instanceId: string;
+  processKey: string;
+  version: number;
+  status: InstanceStatus;
+  revision: number;
+  createdAt: string;
+  endedAt: string | null;
+};
+
+export type InstanceFilter = { processKey?: string; version?: string; status?: string; cursor?: string };
+
+export function listInstances(filter: InstanceFilter, signal?: AbortSignal) {
+  return getJSON<Page<InstanceSummary>>(withQuery(apiPath('instances'), filter), signal);
+}
+
+export type HistoryEntry = {
+  instanceId: string;
+  revision: number;
+  kind: string;
+  elementId?: string;
+  at: string;
+  fromVersion?: number;
+  toVersion?: number;
+};
+
+export function listHistory(instanceId: string, cursor: string | undefined, signal?: AbortSignal) {
+  return getJSON<Page<HistoryEntry>>(withQuery(apiPath('instances', instanceId, 'history'), { cursor }), signal);
+}
+
+export type PositionState = 'WAIT_TASK' | 'WAIT_MESSAGE' | 'WAIT_JOIN' | 'READY';
+
+export type Positions = {
+  instanceId: string;
+  processKey: string;
+  version: number;
+  revision: number;
+  status: InstanceStatus;
+  incidentElementId: string | null;
+  positions: { elementId: string; state: PositionState; count: number }[];
+};
+
+export function getPositions(instanceId: string, signal?: AbortSignal) {
+  return getJSON<Positions>(apiPath('instances', instanceId, 'positions'), signal);
+}
+
+export function errorText(error: unknown): string {
+  if (error instanceof ApiError) return `${error.error.code}: ${error.error.message}`;
+  return error instanceof Error ? error.message : String(error);
+}

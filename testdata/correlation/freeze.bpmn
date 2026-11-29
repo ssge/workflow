@@ -1,0 +1,25 @@
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0">
+  <bpmn:message id="delivery" name="Order delivered">
+    <bpmn:extensionElements><zeebe:subscription correlationKey="= &quot;order-&quot; + orderId"/></bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="correlation" isExecutable="true">
+    <bpmn:startEvent id="begin"/>
+    <bpmn:parallelGateway id="split"/>
+    <bpmn:intermediateCatchEvent id="catch"><bpmn:messageEventDefinition messageRef="delivery"/></bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="gate">
+      <bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="form"/></bpmn:extensionElements>
+    </bpmn:userTask>
+    <bpmn:scriptTask id="add">
+      <bpmn:extensionElements><zeebe:script expression="= amount + 1" resultVariable="sum"/></bpmn:extensionElements>
+    </bpmn:scriptTask>
+    <bpmn:parallelGateway id="join"/>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="enter" sourceRef="begin" targetRef="split"/>
+    <bpmn:sequenceFlow id="left" sourceRef="split" targetRef="catch"/>
+    <bpmn:sequenceFlow id="right" sourceRef="split" targetRef="gate"/>
+    <bpmn:sequenceFlow id="release" sourceRef="gate" targetRef="add"/>
+    <bpmn:sequenceFlow id="resume" sourceRef="catch" targetRef="join"/>
+    <bpmn:sequenceFlow id="added" sourceRef="add" targetRef="join"/>
+    <bpmn:sequenceFlow id="finish" sourceRef="join" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

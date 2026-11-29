@@ -1,0 +1,24 @@
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="definitions">
+  <bpmn:message id="delivery" name="Order delivered">
+    <bpmn:extensionElements>
+      <zeebe:subscription correlationKey="= &quot;order-&quot; + orderId"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="correlation" isExecutable="true">
+    <bpmn:startEvent id="begin"/>
+    <bpmn:intermediateCatchEvent id="catch" name="Await shipment">
+      <bpmn:incoming>enter</bpmn:incoming>
+      <bpmn:outgoing>resume</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="delivery"/>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:scriptTask id="increment">
+      <bpmn:extensionElements>
+        <zeebe:script expression="= count + 1" resultVariable="count"/>
+      </bpmn:extensionElements>
+    </bpmn:scriptTask>
+    <bpmn:endEvent id="end"/>
+    <bpmn:sequenceFlow id="enter" sourceRef="begin" targetRef="catch"/>
+    <bpmn:sequenceFlow id="resume" sourceRef="catch" targetRef="increment"/>
+    <bpmn:sequenceFlow id="finish" sourceRef="increment" targetRef="end"/>
+  </bpmn:process>
+</bpmn:definitions>

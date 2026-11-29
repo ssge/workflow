@@ -25,9 +25,15 @@ func incidentValue(row Incident) store.Incident {
 	}
 }
 
-func (tx *runtimeTx) UnblockWork(workID string) error {
-	q := tx.db.Model(&WorkItem{}).Where("work_id = ? AND state = ?", workID, "BLOCKED").Update("state", "READY")
-	return tx.changed(q, store.ErrConflict)
+func (tx *runtimeTx) UnblockInstanceWork(instanceID string) error {
+	q := tx.db.Model(&WorkItem{}).Where("instance_id = ? AND state = ?", instanceID, "BLOCKED").Update("state", "READY")
+	if err := tx.write(q); err != nil {
+		return err
+	}
+	if q.RowsAffected == 0 {
+		return store.ErrConflict
+	}
+	return nil
 }
 
 func (tx *runtimeTx) ListInstances(query store.InstanceQuery) ([]store.Instance, error) {

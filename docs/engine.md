@@ -138,7 +138,9 @@ connection loss.
    A storage failure or serialization conflict rolls back; retry with backoff
    (or let the lease expire), never convert it to model success or an incident.
    A stale timer/obsolete internal wake-up is consumed without changing the
-   instance. A new client command that loses a race gets an explicit outcome,
+   instance. Live automatic work applied after its instance entered
+   `INCIDENT` (claimed before a sibling's incident) is blocked, not consumed,
+   and retry requeues it with the failed transition. A new client command that loses a race gets an explicit outcome,
    not silent success.
 
 ### Observable transitions and ordering

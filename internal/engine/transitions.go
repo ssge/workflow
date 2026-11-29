@@ -22,12 +22,16 @@ func (e *Engine) apply(tx store.Tx, item store.WorkItem) (*store.Outcome, error)
 		}
 		return e.applyCommand(tx, op)
 	case store.WorkStep:
-		if err := e.step(tx, item); err != nil {
+		if err := e.step(tx, item); errors.Is(err, errFrozen) {
+			return &store.Outcome{Block: true}, nil
+		} else if err != nil {
 			return nil, fmt.Errorf("step activation %q: %w", item.ActivationID, err)
 		}
 		return nil, nil
 	case store.WorkTimer:
-		if err := e.fireTimer(tx, item); err != nil {
+		if err := e.fireTimer(tx, item); errors.Is(err, errFrozen) {
+			return &store.Outcome{Block: true}, nil
+		} else if err != nil {
 			return nil, fmt.Errorf("fire timer for activation %q: %w", item.ActivationID, err)
 		}
 		return nil, nil
@@ -146,6 +150,12 @@ func (e *Engine) start(tx store.Tx, operationID, processKey string, variables st
 	return success(commandResult{InstanceID: in.ID, ProcessKey: in.Ref.ProcessKey, Version: in.Ref.Version})
 }
 
+// errFrozen reports, before any write, live automatic work of an instance in
+// INCIDENT. Its work is left blocked for RetryIncident to requeue, because a
+// claim taken while the instance was running may be applied after a sibling
+// branch raised the incident.
+var errFrozen = errors.New("instance is in incident")
+
 func (e *Engine) step(tx store.Tx, item store.WorkItem) error {
 	in, err := tx.GetInstance(item.InstanceID)
 	if err != nil {
@@ -158,8 +168,14 @@ func (e *Engine) step(tx store.Tx, item store.WorkItem) error {
 	if visit.InstanceID != in.ID {
 		return fmt.Errorf("activation %q does not belong to instance %q", visit.ID, in.ID)
 	}
-	if in.Status != store.InstanceRunning || visit.State != store.ActivationReady {
+	if visit.State != store.ActivationReady {
 		return nil // Obsolete wake-up.
+	}
+	if in.Status == store.InstanceIncident {
+		return errFrozen
+	}
+	if in.Status != store.InstanceRunning {
+		return nil
 	}
 	plan, err := loadPlan(tx, in.Ref)
 	if err != nil {
@@ -589,10 +605,13 @@ func (e *Engine) fireTimer(tx store.Tx, item store.WorkItem) error {
 	if err != nil {
 		return err
 	}
-	if instance.Status == store.InstanceIncident {
-		return store.ErrConflict
+	if task.Status != store.TaskOpen || activation.State != store.ActivationWaiting {
+		return nil
 	}
-	if instance.Status != store.InstanceRunning || task.Status != store.TaskOpen || activation.State != store.ActivationWaiting {
+	if instance.Status == store.InstanceIncident {
+		return errFrozen
+	}
+	if instance.Status != store.InstanceRunning {
 		return nil
 	}
 	plan, err := loadPlan(tx, instance.Ref)

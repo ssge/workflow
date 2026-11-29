@@ -205,24 +205,24 @@ func (tx *runtimeTx) CloseFork(id string) error {
 }
 
 func (s *runtimeStore) RaiseIncident(ctx context.Context, lease store.Lease, in store.IncidentRaise) error {
-	return s.applyLeased(ctx, lease, "BLOCKED", func(tx *runtimeTx, work WorkItem) error {
+	return s.applyLeased(ctx, lease, func(tx *runtimeTx, work WorkItem) (string, error) {
 		if work.InstanceID == nil {
-			return fmt.Errorf("%w: incident requires instance work", store.ErrInvalidArgument)
+			return "", fmt.Errorf("%w: incident requires instance work", store.ErrInvalidArgument)
 		}
 		instance, err := tx.GetInstance(*work.InstanceID)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if instance.Revision != in.ExpectedRevision {
-			return store.ErrConflict
+			return "", store.ErrConflict
 		}
 		if err := tx.ChangeInstance(store.InstanceChange{
 			ID: instance.ID, ExpectedRevision: in.ExpectedRevision, Status: store.InstanceIncident, Variables: instance.Variables,
 			Entry: store.JournalEntry{Kind: store.TransitionIncidentRaised, ElementID: &in.ElementID, AtMS: in.AtMS},
 		}); err != nil {
-			return err
+			return "", err
 		}
-		return tx.write(tx.db.Create(&Incident{
+		return "BLOCKED", tx.write(tx.db.Create(&Incident{
 			InstanceID: instance.ID, Revision: in.ExpectedRevision + 1, WorkID: work.WorkID,
 			ElementID: in.ElementID, Code: in.Code, Message: in.Message, RetryInput: JSONObject(in.RetryInput),
 		}))

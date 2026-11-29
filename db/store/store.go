@@ -34,7 +34,10 @@ type Store interface {
 	// Apply checks the lease before running fn and again after its writes.
 	// It marks the work done and finishes the associated command, if any, in
 	// the same commit. fn must return an Outcome for command work and nil
-	// for other work. Any error (including a lost lease) discards all writes.
+	// for other work, except that fn may return an Outcome with only Block
+	// set for STEP or TIMER work of an instance in INCIDENT: the work is then
+	// left BLOCKED instead of done. Any error (including a lost lease)
+	// discards all writes.
 	Apply(context.Context, Lease, func(Tx, WorkItem) (*Outcome, error)) error
 	// RaiseIncident fences a separate failure commit for STEP or TIMER work.
 	// It records the incident and its journal entry at the next revision of
@@ -115,8 +118,9 @@ type Tx interface {
 	// GetCurrentIncident returns the instance's incident with the highest
 	// revision. It is current only while the instance is in INCIDENT.
 	GetCurrentIncident(instanceID string) (Incident, error)
-	// UnblockWork returns BLOCKED work to READY with its original ready time.
-	UnblockWork(workID string) error
+	// UnblockInstanceWork returns all BLOCKED work of the instance to READY
+	// with its original ready times. No BLOCKED work returns ErrConflict.
+	UnblockInstanceWork(instanceID string) error
 
 	// ListInstances returns up to Limit instances matching the query, ordered
 	// by creation time then instance ID, strictly after the optional key.
@@ -165,8 +169,14 @@ const (
 
 // Outcome for command completion has exactly one of Result (success) or
 // Error (failure). Pending operations have neither.
+//
+// Block is only an Apply instruction for STEP or TIMER work: the instance is
+// in INCIDENT, so the work stays frozen (BLOCKED) for a retry to requeue
+// instead of being consumed. The store rechecks INCIDENT under the instance
+// lock and conflicts otherwise. Operations never carry Block.
 type Outcome struct {
 	Result, Error *Object
+	Block         bool
 }
 
 type Operation struct {

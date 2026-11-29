@@ -119,15 +119,21 @@ checks as `Apply` in a separate transaction. It compares the failed revision,
 writes the next `INCIDENT_RAISED` revision and incident, and marks the leased
 STEP or TIMER work `BLOCKED` instead of `DONE`. Claims exclude automatic work
 for instances in `INCIDENT`, preserving ready steps and deadlines while an
-incident is open. Obsolete work on terminal instances can be consumed without
-changing them. Task completion checks the same lifecycle state.
+incident is open. Work claimed before a sibling's incident and applied after
+it is not consumed: the `Apply` callback returns an `Outcome` with only
+`Block` set, and the store locks the instance, requires `INCIDENT` (otherwise
+`ErrConflict`) and leaves the leased work `BLOCKED` in the same fenced commit.
+Obsolete work on terminal instances, or for a consumed activation or a
+settled timer, can be consumed without changing them. Task completion checks
+the same lifecycle state.
 
 For R2a repair, `Tx.GetInstanceForUpdate` reads the instance and, on
 PostgreSQL, locks its row for the rest of the transaction; the caller then
 compares lifecycle and revision and writes the repair through
 `Tx.ChangeInstance`. `Tx.GetCurrentIncident` returns the incident with the
-highest revision. `Tx.UnblockWork` returns one `BLOCKED` item to `READY`
-without changing its `ReadyAt`, so a retried timer keeps its deadline.
+highest revision. `Tx.UnblockInstanceWork` returns every `BLOCKED` item of
+the instance to `READY` without changing its `ReadyAt`, so a retried timer
+keeps its deadline; an instance without `BLOCKED` work conflicts.
 `Tx.ListInstances` filters by process key, version and status and pages by
 `(CreatedAt, InstanceID)` after an exclusive key, without loading variables.
 `Tx.ListTransitions` pages one instance's journal after an exclusive revision.

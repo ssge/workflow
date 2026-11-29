@@ -229,25 +229,48 @@ func leaseMatch(db *gorm.DB, lease store.Lease) *gorm.DB {
 }
 
 func (s *runtimeStore) Apply(ctx context.Context, lease store.Lease, fn func(store.Tx, store.WorkItem) (*store.Outcome, error)) error {
-	return s.applyLeased(ctx, lease, "DONE", func(tx *runtimeTx, row WorkItem) error {
+	return s.applyLeased(ctx, lease, func(tx *runtimeTx, row WorkItem) (string, error) {
 		outcome, err := fn(tx, workValue(row))
 		if err != nil {
-			return err
+			return "", err
 		}
 		if tx.writeErr != nil {
-			return tx.writeErr
+			return "", tx.writeErr
 		}
-		if row.Kind == string(store.WorkCommand) {
-			return tx.finishOperation(*row.OperationID, outcome)
+		switch {
+		case row.Kind == string(store.WorkCommand):
+			if outcome != nil && outcome.Block {
+				return "", fmt.Errorf("%w: command work cannot be blocked", store.ErrInvalidArgument)
+			}
+			return "DONE", tx.finishOperation(*row.OperationID, outcome)
+		case outcome == nil:
+			return "DONE", nil
+		case !outcome.Block || outcome.Result != nil || outcome.Error != nil:
+			return "", fmt.Errorf("%w: only command work has an operation outcome", store.ErrInvalidArgument)
 		}
-		if outcome != nil {
-			return fmt.Errorf("%w: only command work has an operation outcome", store.ErrInvalidArgument)
-		}
-		return nil
+		return "BLOCKED", tx.requireIncident(row)
 	})
 }
 
-func (s *runtimeStore) applyLeased(ctx context.Context, lease store.Lease, next string, fn func(*runtimeTx, WorkItem) error) error {
+// requireIncident locks the work's instance so a concurrent retry either
+// commits first (and the block conflicts) or unblocks this work after it.
+func (tx *runtimeTx) requireIncident(work WorkItem) error {
+	if work.InstanceID == nil {
+		return fmt.Errorf("%w: only instance work can be blocked", store.ErrInvalidArgument)
+	}
+	instance, err := tx.GetInstanceForUpdate(*work.InstanceID)
+	if err != nil {
+		return err
+	}
+	if instance.Status != store.InstanceIncident {
+		return store.ErrConflict
+	}
+	return nil
+}
+
+// applyLeased runs fn, which chooses the work's next state, and commits only
+// if the lease is still current.
+func (s *runtimeStore) applyLeased(ctx context.Context, lease store.Lease, fn func(*runtimeTx, WorkItem) (string, error)) error {
 	return s.transaction(ctx, func(tx *runtimeTx) error {
 		var row WorkItem
 		if err := readLease(leaseMatch(tx.db, lease), &row); err != nil {
@@ -256,7 +279,8 @@ func (s *runtimeStore) applyLeased(ctx context.Context, lease store.Lease, next 
 		if *row.LeaseUntil <= s.clock() {
 			return store.ErrLeaseLost
 		}
-		if err := fn(tx, row); err != nil {
+		next, err := fn(tx, row)
+		if err != nil {
 			return err
 		}
 		// Take the row lock before sampling the final clock, so time spent

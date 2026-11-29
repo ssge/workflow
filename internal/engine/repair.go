@@ -81,9 +81,10 @@ func (e *Engine) repair(tx store.Tx, command store.Command) (*store.Outcome, err
 		if err := tx.ChangeInstance(change); err != nil {
 			return nil, err
 		}
-		// Requeue the failed transition. Other frozen work, including overdue
-		// timers, becomes claimable again with its original ready time.
-		if err := tx.UnblockWork(incident.WorkID); err != nil {
+		// Requeue the failed transition and any work frozen after it was
+		// claimed. Unclaimed work, including overdue timers, was only skipped
+		// by claims; all of it becomes claimable with its original ready time.
+		if err := tx.UnblockInstanceWork(instance.ID); err != nil {
 			return nil, err
 		}
 	}

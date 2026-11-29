@@ -1,0 +1,16 @@
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:z="http://camunda.org/schema/zeebe/1.0">
+  <process id="ParallelReview" isExecutable="true">
+    <startEvent id="begin"/>
+    <parallelGateway id="fork"/>
+    <userTask id="aTask"><extensionElements><z:userTask/><z:formDefinition formId="form"/></extensionElements></userTask>
+    <userTask id="review"><extensionElements><z:userTask/><z:formDefinition formId="form"/></extensionElements></userTask>
+    <parallelGateway id="join"/>
+    <endEvent id="end"/>
+    <sequenceFlow id="enter" sourceRef="begin" targetRef="fork"/>
+    <sequenceFlow id="left" sourceRef="fork" targetRef="aTask"/>
+    <sequenceFlow id="right" sourceRef="fork" targetRef="review"/>
+    <sequenceFlow id="leftDone" sourceRef="aTask" targetRef="join"/>
+    <sequenceFlow id="rightDone" sourceRef="review" targetRef="join"/>
+    <sequenceFlow id="exit" sourceRef="join" targetRef="end"/>
+  </process>
+</definitions>

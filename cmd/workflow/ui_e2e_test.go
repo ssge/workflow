@@ -35,19 +35,33 @@ func TestL2UIE2E(t *testing.T) {
 				}
 			})
 			t.Run("L2_browser_clients", func(t *testing.T) {
-				uiDir := filepath.Join("..", "..", "ui")
-				if _, err := os.Stat(filepath.Join(uiDir, "node_modules", "@playwright", "test", "package.json")); err != nil {
-					t.Fatalf("Playwright dependencies missing: run `cd ui && npm install` before UI e2e (%v)", err)
-				}
-				cmd := exec.CommandContext(h.ctx, "npx", "--no-install", "playwright", "test")
-				cmd.Dir = uiDir
-				cmd.Env = append(os.Environ(), "WORKFLOW_UI_BASE_URL="+h.base)
-				output, err := cmd.CombinedOutput()
-				if err != nil {
-					t.Fatalf("Playwright against %s: %v\n%s", backend, err, output)
-				}
-				t.Logf("Playwright against %s:\n%s", backend, output)
+				runL2Playwright(t, h, backend, "l2.spec.ts")
 			})
 		})
 	}
+}
+
+func TestL2cUIE2E(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			h := l2Server(t, backend, 5*time.Minute)
+			runL2Playwright(t, h, backend, "l2c.spec.ts")
+		})
+	}
+}
+
+func runL2Playwright(t *testing.T, h l2HTTP, backend, spec string) {
+	t.Helper()
+	uiDir := filepath.Join("..", "..", "ui")
+	if _, err := os.Stat(filepath.Join(uiDir, "node_modules", "@playwright", "test", "package.json")); err != nil {
+		t.Fatalf("Playwright dependencies missing: run `cd ui && npm install` before UI e2e (%v)", err)
+	}
+	cmd := exec.CommandContext(h.ctx, "npx", "--no-install", "playwright", "test", spec)
+	cmd.Dir = uiDir
+	cmd.Env = append(os.Environ(), "WORKFLOW_UI_BASE_URL="+h.base)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Playwright against %s: %v\n%s", backend, err, output)
+	}
+	t.Logf("Playwright against %s:\n%s", backend, output)
 }

@@ -91,18 +91,21 @@ func l2Scratch(t *testing.T) string {
 	return dir
 }
 
-func l2Server(t *testing.T, backend string, timeout time.Duration) l2HTTP {
+func l2Connection(t *testing.T, backend string) string {
 	t.Helper()
-	var connection string
 	if backend == "postgres" {
 		dsn := os.Getenv("WORKFLOW_TEST_POSTGRES_DSN")
 		if dsn == "" {
 			t.Skip("set WORKFLOW_TEST_POSTGRES_DSN to run PostgreSQL L2 contracts")
 		}
-		connection = testdb.PostgresSchema(t, dsn)
-	} else {
-		connection = filepath.Join(l2Scratch(t), "workflow.db")
+		return testdb.PostgresSchema(t, dsn)
 	}
+	return filepath.Join(l2Scratch(t), "workflow.db")
+}
+
+func l2Server(t *testing.T, backend string, timeout time.Duration) l2HTTP {
+	t.Helper()
+	connection := l2Connection(t, backend)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

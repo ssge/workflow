@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:z="http://camunda.org/schema/zeebe/1.0"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="model">
+  <!-- Original source: preserve whitespace, diagram interchange, and Unicode (é). -->
+  <process id="CatalogReview" name="Original review" isExecutable="true">
+    <startEvent id="begin"/>
+    <userTask id="review">
+      <extensionElements><z:userTask/><z:formDefinition formId="form"/></extensionElements>
+    </userTask>
+    <boundaryEvent id="timer" attachedToRef="review">
+      <timerEventDefinition><timeDuration>PT3600S</timeDuration></timerEventDefinition>
+    </boundaryEvent>
+    <scriptTask id="add"><extensionElements><z:script expression="= amount + 1" resultVariable="sum"/></extensionElements></scriptTask>
+    <endEvent id="end"/>
+    <sequenceFlow id="enter" sourceRef="begin" targetRef="review"/>
+    <sequenceFlow id="send" sourceRef="review" targetRef="add"/>
+    <sequenceFlow id="timeout" sourceRef="timer" targetRef="end"/>
+    <sequenceFlow id="finish" sourceRef="add" targetRef="end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane id="plane" bpmnElement="CatalogReview">
+    <bpmndi:BPMNShape id="review_shape" bpmnElement="review"><dc:Bounds x="120" y="60" width="100" height="80"/></bpmndi:BPMNShape>
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</definitions>

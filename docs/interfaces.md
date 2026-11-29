@@ -145,6 +145,40 @@ merge root writes and resume once in one transaction. No match ->
 `NO_SUBSCRIPTION`; a frozen match -> `INSTANCE_IN_INCIDENT` without consuming.
 HTTP and AMQP can redeliver the same command with the same key.
 
+### R2c - catalog, diagrams and task inbox
+
+Read-only additions behind the R2 UI screens (design draft IDs A2-A6). They
+never advance execution, need no idempotency key and follow the common
+paging, `400 INVALID_REQUEST` and `404 NOT_FOUND` rules. Sign-in and roles
+(draft A1) remain out of scope: R1-R2 run without credentials.
+
+| Query | 200 response and rules |
+| --- | --- |
+| `GET /definitions` | Page of `{processKey,processName,currentVersion,publishedAt}`, one row per published process key, including keys never started. `processName` is the BPMN process `name` of the head version (absent/blank -> `null`); `publishedAt` is the head version's `createdAt`. Head, name and time describe the same publication. Ordered by exact process key (byte order) ascending; cursor bound to that order. No search or totals. |
+| `GET /definitions/{processKey}/versions` | R1 rows plus required `runningInstanceCount`: committed `RUNNING` instances pinned to that exact `(processKey,version)`; `INCIDENT` and `COMPLETED` are excluded; `0` for versions without such instances. Ordering and cursors unchanged. |
+| `GET /definitions/{processKey}/versions/{version}/bpmn` | `{processKey,version,fileName,bpmnXml}`: the immutable original BPMN source of exactly that pin (including diagram interchange), never the execution plan, another version, DMN or form sources. Unknown key/version -> 404; a version that is not a positive integer -> 400. |
+| `GET /instances/{instanceId}/positions` | One committed snapshot `{instanceId,processKey,version,revision,status,incidentElementId,positions:[{elementId,state,count}]}`. `state` is `WAIT_TASK` (open user task), `WAIT_MESSAGE` (active subscription), `WAIT_JOIN` (arrival parked at a parallel join of an open fork) or `READY` (any other live position, including one frozen by an incident). Group by `(elementId,state)` with a positive count of live positions; order by `elementId` then state in the order listed. Count a position once, not again for its task or subscription; an armed boundary timer is not a position. `incidentElementId` is the current incident's element or `null`. `INCIDENT` keeps the frozen positions; `COMPLETED` -> `positions: []`. Pin, revision, status, incident and positions come from the same committed state. Unknown instance -> 404. No work IDs, variables or correlation keys. |
+| `GET /tasks` | R1 filters and envelope plus: each summary (and `GET /tasks/{taskId}`) adds `processKey` and nullable `processName` read from the task's **pinned** version (a renamed successor does not relabel it). Optional `elementId` (exact) combines with `instanceId`. `sort=createdAsc` (default) / `createdDesc` / `dueAsc` orders by that timestamp then `taskId` ascending; `dueAsc` lists dated tasks soonest first, then undated tasks by `taskId`. Due filters match dated tasks only: `dueFrom` (inclusive) and `dueBefore` (exclusive) RFC 3339 instants; `hasDueAt=true/false` keeps only dated/undated tasks. Reject invalid instants, `dueFrom >= dueBefore`, unknown sorts, `hasDueAt=false` with a bound, or a cursor issued for different filters/sort. Filter and sort before the limit; cursors carry the sort keys (including the undated bucket). |
+
+**UI.** The browser client is React + TypeScript + Tailwind CSS + shadcn/ui,
+with React Router deep links and TanStack Query for reads and receipt polling.
+Screens follow the R2 wireframe sheet: landing (both roles' entry points,
+no sign-in), task inbox (Workflow column, sort dropdown, quick due filters
+Any / Past due / Due today / No deadline, instance and element filters in a
+Filters dialog, separate open-by-task-ID), task form, definitions catalog,
+version history (running count and a BPMN eye per row, Start instance as a
+dialog with optional variables), definition BPMN viewer, deploy bundle (add,
+replace in place and remove files), instance browser, instance overview,
+transition history, instance BPMN with active positions, variable edit and
+stale-edit comparison, retry confirmation dialog, send message and receipts.
+Diagrams use the lazily loaded read-only `bpmn-js` navigated viewer of the
+instance's **pinned** version, overlay the positions snapshot (labelled with
+its revision) and the incident element, and keep an accessible list of
+elements/positions usable without the canvas. Show times in the browser's
+locale and time zone with the zone named once per view; operator screens can
+reveal the exact UTC value. "Due today" sends the local day's start and next
+start converted to UTC as `dueFrom`/`dueBefore`.
+
 ## Release 3: migrate a waiting instance
 
 R3 supports a **safe point**, not arbitrary token translation: one `RUNNING`

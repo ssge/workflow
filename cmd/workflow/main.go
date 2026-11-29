@@ -21,6 +21,7 @@ import (
 	"github.com/ssge/workflow/internal/clock"
 	"github.com/ssge/workflow/internal/engine"
 	"github.com/ssge/workflow/internal/httpapi"
+	"github.com/ssge/workflow/ui"
 )
 
 type config struct {
@@ -168,7 +169,7 @@ func serve(ctx context.Context, cfg config, listener net.Listener) (result error
 	}
 
 	server := &http.Server{
-		Handler:           httpapi.NewHandler(workflowEngine),
+		Handler:           routes(httpapi.NewHandler(workflowEngine)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	serveErrors := make(chan error, 1)
@@ -196,4 +197,14 @@ func serve(ctx context.Context, cfg config, listener net.Listener) (result error
 	runners.Wait()
 	consumer.Wait()
 	return result
+}
+
+// routes serves the embedded UI under /ui/ next to the public API. Every
+// other path, including unknown /v1 routes, stays with the API handler.
+func routes(api http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle(ui.Prefix, ui.Handler())
+	mux.Handle("/ui", http.RedirectHandler(ui.Prefix, http.StatusMovedPermanently))
+	mux.Handle("/", api)
+	return mux
 }

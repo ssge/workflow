@@ -35,3 +35,8 @@ go.work.sum
 
 # Local UI design drafts
 /tmp/
+
+# UI dependencies and Playwright output (ui/dist is committed and embedded)
+/ui/node_modules/
+/ui/test-results/
+/ui/playwright-report/

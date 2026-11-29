@@ -8,12 +8,25 @@ A durable, API-first workflow engine in Go, with SQLite and PostgreSQL persisten
 make e2e
 ```
 
-This runs the R1 HTTP scenarios against the workflow server on random loopback
-ports, plus the Go tests and schema checks, on disposable local databases. No
-running server, database URL, or Camunda installation is needed. Prerequisites:
-Make, Python 3, Go with CGO and a C compiler, and local PostgreSQL server and
-client tools (`pg_config`, `initdb`, `pg_ctl`, `psql`). Run as a non-root user
-so `initdb` can start. The timer scenario waits one real minute.
+This runs the R1 HTTP scenarios and AMQP command admission against the workflow
+server on random loopback ports, plus the Go tests and schema checks, on
+disposable local databases. No running workflow server, database URL, or
+Camunda installation is needed. Prerequisites: Make, Python 3, Go with CGO and
+a C compiler, local PostgreSQL server and client tools (`pg_config`, `initdb`,
+`pg_ctl`, `psql`), and an AMQP 0-9-1 broker such as RabbitMQ. Run as a non-root
+user so `initdb` can start. The timer scenario waits one real minute.
+
+Provide the broker in one of two ways:
+
+* `WORKFLOW_TEST_AMQP_URL=amqp://guest:guest@127.0.0.1:5672/` uses an existing
+  broker. Tests create and delete their own uniquely named queues.
+* `WORKFLOW_RABBITMQ_START_SCRIPT` and `WORKFLOW_RABBITMQ_STOP_SCRIPT` start and
+  stop a disposable broker. `make e2e` calls `START DATA_DIR PORT` with a
+  temporary directory and a free loopback port and uses the last line of its
+  output as the AMQP URL, then calls `STOP DATA_DIR` afterwards.
+
+Without either, `make e2e` fails before running any test. `go test ./...`
+runs the L3 broker contracts only when `WORKFLOW_TEST_AMQP_URL` is set.
 
 | Read | Use it to answer |
 | --- | --- |

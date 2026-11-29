@@ -111,11 +111,16 @@ Report last observed state, handles and timeout on failure.
 
 Run `make e2e` from the repository root for the complete native matrix.
 It creates a disposable PostgreSQL cluster and temporary SQLite files, runs
-both schema gates and the Go suite (including the N/S integration cases) with
-race detection, and exercises P1-P6 over HTTP on **both** stores. The e2e
-test starts the actual workflow server and runners on OS-assigned loopback ports
-and shuts them down after the run. No external URLs, DSNs, or isolation flags
-are needed. Missing prerequisites or a failed check make the command fail.
+both schema gates and the Go suite (including the N/S integration cases and
+the L3 broker contracts) with race detection, and exercises P1-P6 over HTTP and
+AMQP command admission on **both** stores. The e2e test starts the actual
+workflow server and runners on OS-assigned loopback ports and shuts them down
+after the run. The AMQP cases need a real AMQP 0-9-1 broker: an existing one
+named by `WORKFLOW_TEST_AMQP_URL`, or a disposable one started and stopped
+through `WORKFLOW_RABBITMQ_START_SCRIPT`/`WORKFLOW_RABBITMQ_STOP_SCRIPT`. Each
+test declares and deletes its own uniquely named queues. No other external
+URLs, DSNs, or isolation flags are needed. Missing prerequisites or a failed
+check make the command fail.
 See [prerequisites](../README.md). Ordinary `go test ./...` does not start
 the live e2e suite.
 

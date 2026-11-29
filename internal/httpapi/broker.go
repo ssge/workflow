@@ -33,6 +33,12 @@ type deliveryEnvelope struct {
 	Payload       json.RawMessage             `json:"payload"`
 }
 
+// NewBrokerHandler returns the broker delivery port (Receive) for service,
+// sharing the admission rules of the HTTP API without exposing its routes.
+func NewBrokerHandler(service application.Service) *Handler {
+	return &Handler{service: service}
+}
+
 func (h *Handler) Receive(ctx context.Context, body []byte) DeliveryResult {
 	var envelope deliveryEnvelope
 	if err := decodeStrictJSON(body, &envelope); err != nil ||

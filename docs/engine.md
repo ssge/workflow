@@ -99,6 +99,20 @@ incompatible schema. Never silently fall back to an empty local store. All
 runners and services of one installation must point at the same database;
 SQLite means one shared local file, not one file per runner.
 
+Set `WORKFLOW_AMQP_URL` (an `amqp://` or `amqps://` URL) to also consume
+command envelopes from an AMQP 0-9-1 broker; when it is empty the broker
+adapter is disabled. `WORKFLOW_AMQP_INPUT_QUEUE`,
+`WORKFLOW_AMQP_DEAD_LETTER_EXCHANGE` and `WORKFLOW_AMQP_DEAD_LETTER_QUEUE`
+name the topology and default to `workflow.commands`,
+`workflow.commands.dlx` and `workflow.commands.dead`. Before accepting HTTP
+traffic the server idempotently declares the durable dead-letter exchange and
+queue and the durable input queue (dead-lettering to that exchange); it fails
+startup if the configured broker is unreachable or the declaration conflicts.
+The consumer settles manually after the
+[broker adapter contract](interfaces.md#broker-adapter-contract-port-in-r1-first-real-transport-in-r2b),
+pauses before requeueing a retry, and reconnects and redeclares after a
+connection loss.
+
 ## Execution protocol
 
 1. **Admission.** Insert operation and runnable command work together. A

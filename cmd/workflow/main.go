@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ssge/workflow/db"
+	"github.com/ssge/workflow/internal/amqp"
 	"github.com/ssge/workflow/internal/clock"
 	"github.com/ssge/workflow/internal/engine"
 	"github.com/ssge/workflow/internal/httpapi"
@@ -25,6 +27,7 @@ type config struct {
 	driver, connection, address string
 	runners                     int
 	lease, poll                 time.Duration
+	amqp                        amqp.Config
 }
 
 func main() {
@@ -82,7 +85,23 @@ func configFromEnv(getenv func(string) string) (config, error) {
 		}
 		cfg.poll = poll
 	}
+	cfg.amqp = amqp.Config{
+		URL:                getenv("WORKFLOW_AMQP_URL"),
+		InputQueue:         getenvDefault(getenv, "WORKFLOW_AMQP_INPUT_QUEUE", "workflow.commands"),
+		DeadLetterExchange: getenvDefault(getenv, "WORKFLOW_AMQP_DEAD_LETTER_EXCHANGE", "workflow.commands.dlx"),
+		DeadLetterQueue:    getenvDefault(getenv, "WORKFLOW_AMQP_DEAD_LETTER_QUEUE", "workflow.commands.dead"),
+	}
+	if cfg.amqp.URL != "" && cfg.amqp.InputQueue == cfg.amqp.DeadLetterQueue {
+		return config{}, errors.New("WORKFLOW_AMQP_INPUT_QUEUE and WORKFLOW_AMQP_DEAD_LETTER_QUEUE must differ")
+	}
 	return cfg, nil
+}
+
+func getenvDefault(getenv func(string) string, key, fallback string) string {
+	if value := getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func serve(ctx context.Context, cfg config, listener net.Listener) (result error) {
@@ -102,6 +121,11 @@ func serve(ctx context.Context, cfg config, listener net.Listener) (result error
 	}()
 	if err := db.Migrate(ctx, database); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
+	}
+	if cfg.amqp.URL != "" {
+		if err := amqp.Declare(ctx, cfg.amqp); err != nil {
+			return fmt.Errorf("declare AMQP topology: %w", err)
+		}
 	}
 
 	var nonce [16]byte
@@ -130,6 +154,19 @@ func serve(ctx context.Context, cfg config, listener net.Listener) (result error
 		}()
 	}
 
+	consumerErrors := make(chan error, 1)
+	var consumer sync.WaitGroup
+	if cfg.amqp.URL != "" {
+		amqpConsumer := amqp.NewConsumer(cfg.amqp, httpapi.NewBrokerHandler(workflowEngine), slog.Default())
+		consumer.Add(1)
+		go func() {
+			defer consumer.Done()
+			if err := amqpConsumer.Run(runCtx); err != nil {
+				consumerErrors <- err
+			}
+		}()
+	}
+
 	server := &http.Server{
 		Handler:           httpapi.NewHandler(workflowEngine),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -147,6 +184,8 @@ func serve(ctx context.Context, cfg config, listener net.Listener) (result error
 		}
 	case err := <-runnerErrors:
 		result = fmt.Errorf("runner stopped: %w", err)
+	case err := <-consumerErrors:
+		result = fmt.Errorf("AMQP consumer stopped: %w", err)
 	}
 	cancel()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -155,5 +194,6 @@ func serve(ctx context.Context, cfg config, listener net.Listener) (result error
 		result = errors.Join(result, fmt.Errorf("shut down HTTP server: %w", err))
 	}
 	runners.Wait()
+	consumer.Wait()
 	return result
 }

@@ -53,7 +53,23 @@ def amqp_broker(directory):
         subprocess.run([stop, data], check=False)
 
 
+UI_DIR = ROOT.parent / "ui"
+
+
+def ui_dependencies():
+    """Install the browser-test dependencies the UI e2e case drives with npx."""
+    if (UI_DIR / "node_modules" / "@playwright" / "test" / "package.json").exists():
+        return
+    print("Installing UI test dependencies (npm ci in ui/).", flush=True)
+    try:
+        subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=UI_DIR, check=True)
+    except FileNotFoundError:
+        raise SystemExit("The UI e2e case needs Node.js and npm on PATH. Then install "
+                         "Chromium once with `cd ui && npx playwright install --with-deps chromium`.")
+
+
 def main():
+    ui_dependencies()
     with TemporaryDirectory(prefix="workflow-e2e-") as temp:
         directory = Path(temp)
         with amqp_broker(directory) as broker_url:

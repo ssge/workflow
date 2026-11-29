@@ -252,6 +252,18 @@ tests remain regression gates. Read the matching release section in
 | 6A - process analytics | 5A -> projection checkpoint and daily process report. | **L11:** in one UTC bucket, two starts and two completions of durations 2s and 6s -> counts 2/2 and mean 4,000ms. A completion at exclusive `to` is excluded. Replay/redelivery leaves identical aggregates. |
 | 6B - task analytics | 6A -> task group report and filterable UI. | **L12:** one completed task after 10s and one timeout after 60s, same group -> opened 2, completed 1, timedOut 1, p95 60,000ms. Pre-coverage input rejected; replay and fresh projection agree through the same offset. |
 
+**Running the L2 (2B) gate.** `TestL2Clients` and `TestL2ClientDependencies`
+in `cmd/workflow` run under `go test`; with `WORKFLOW_TEST_POSTGRES_DSN` set
+they cover both backends. The browser case `TestL2UIE2E` needs the `e2e` tag,
+`ui/node_modules` (`npm ci` in `ui/`, done by `make e2e`) and Playwright's
+Chromium:
+
+```sh
+go test -tags=e2e -race -count=1 -v -run TestL2UIE2E ./cmd/workflow
+```
+
+After changing UI sources run `make ui` so the embedded `ui/dist` matches.
+
 **First implementation handoff:** A1, A2 and the portable driver interface
 can start without an engine. The first runnable demonstration is A6: stop
 runners, accept a start for a published definition, restart a different

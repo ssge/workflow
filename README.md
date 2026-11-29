@@ -13,7 +13,11 @@ server on random loopback ports, plus the Go tests and schema checks, on
 disposable local databases. No running workflow server, database URL, or
 Camunda installation is needed. Prerequisites: Make, Python 3, Go with CGO and
 a C compiler, local PostgreSQL server and client tools (`pg_config`, `initdb`,
-`pg_ctl`, `psql`), and an AMQP 0-9-1 broker such as RabbitMQ. Run as a non-root
+`pg_ctl`, `psql`), an AMQP 0-9-1 broker such as RabbitMQ, and Node.js 20+
+with npm for the browser UI tests. `make e2e` runs `npm ci` in `ui/` when
+`ui/node_modules` is missing; install Playwright's Chromium once with
+`cd ui && npx playwright install --with-deps chromium` (or without
+`--with-deps` if the system libraries are already present). Run as a non-root
 user so `initdb` can start. The timer scenario waits one real minute.
 
 Provide the broker in one of two ways:
@@ -27,6 +31,15 @@ Provide the broker in one of two ways:
 
 Without either, `make e2e` fails before running any test. `go test ./...`
 runs the L3 broker contracts only when `WORKFLOW_TEST_AMQP_URL` is set.
+
+**Clients.** `WORKFLOW_DATABASE_DRIVER=sqlite
+WORKFLOW_DATABASE_CONNECTION=workflow.db go run ./cmd/workflow` serves the API
+under `/v1` and the embedded operator UI and task inbox at
+`http://localhost:8080/ui/` (`WORKFLOW_HTTP_ADDRESS` changes the address).
+`go run ./cmd/workflowctl --help` lists the CLI verbs, and
+`go run ./cmd/workflow-mcp` is an MCP server on stdio. Both clients take
+`--url` or `WORKFLOW_URL` and talk only to the public HTTP API. The UI sources
+live in `ui/`; `make ui` rebuilds the committed `ui/dist` bundle.
 
 | Read | Use it to answer |
 | --- | --- |

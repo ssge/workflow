@@ -297,3 +297,22 @@ Events after #125 [Refresh]       Coverage since ... | through offset 125
 While a command is pending show its operation ID. On a stale task or
 revision conflict, show the failure and reload, preserving an unsaved edit
 for comparison. Do not show "saved" or navigate away as if 202 meant success.
+
+**Shipped R2a clients (2B).** All three are adapters over the routes above
+and hold no database configuration:
+
+* `workflow` serves the browser UI at `/ui/` from the same listener as `/v1`
+  (React + TypeScript, built into `ui/dist` and embedded in the binary).
+  Screens: task inbox and form, instances, instance overview/history with
+  variable edit, stale-edit comparison and retry, definitions lookup with
+  deploy and start, receipts, and messages. Sign-in and the "Additional"
+  APIs of the design draft are not part of R2a, so definitions are found by
+  process key.
+* `workflowctl [--url URL] VERB ...` prints API JSON on stdout; commands
+  return the receipt or, with `--wait`, the terminal operation. Exit status 1
+  means a rejected request or a `FAILED` operation, 2 a usage error.
+* `workflow-mcp [--url URL]` serves the tool names in the table above over
+  MCP stdio. `setJson`/`variablesJson` accept a JSON object as text for
+  numbers whose digits must survive exactly.
+
+`--url` defaults to `WORKFLOW_URL`, then `http://localhost:8080`.

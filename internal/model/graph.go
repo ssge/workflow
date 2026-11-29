@@ -23,6 +23,13 @@ func link(file string, data planData, declared map[string]declarations) (*Plan, 
 	if d := register(data.ProcessKey, "process"); d != nil {
 		return nil, d
 	}
+	p.messages = make(map[string]int, len(data.Messages))
+	for i, m := range data.Messages {
+		if d := register(m.ID, "message"); d != nil {
+			return nil, d
+		}
+		p.messages[m.ID] = i
+	}
 	var ends []string
 	for i, n := range data.Nodes {
 		if d := register(n.ID, string(n.Kind)); d != nil {
@@ -37,7 +44,7 @@ func link(file string, data planData, declared map[string]declarations) (*Plan, 
 			p.start = n.ID
 		case EndEvent:
 			ends = append(ends, n.ID)
-		case BoundaryEvent, ScriptTask, BusinessRuleTask, UserTask, ExclusiveGateway, ParallelGateway:
+		case BoundaryEvent, ScriptTask, BusinessRuleTask, UserTask, ExclusiveGateway, ParallelGateway, IntermediateCatchEvent:
 		default:
 			return nil, problem(UnsupportedFeature, file, n.ID, "kind", "unsupported flow node")
 		}
@@ -93,6 +100,16 @@ func link(file string, data planData, declared map[string]declarations) (*Plan, 
 		case ScriptTask, BusinessRuleTask, UserTask:
 			if len(n.outgoing) != 1 {
 				return nil, problem(InvalidModel, file, n.ID, "outgoing", "expected one unconditional outgoing flow")
+			}
+		case IntermediateCatchEvent:
+			if len(n.incoming) != 1 {
+				return nil, problem(InvalidModel, file, n.ID, "incoming", "message catch needs exactly one incoming flow")
+			}
+			if len(n.outgoing) != 1 {
+				return nil, problem(InvalidModel, file, n.ID, "outgoing", "message catch needs exactly one outgoing flow")
+			}
+			if _, ok := p.messages[n.MessageRef]; !ok {
+				return nil, problem(InvalidModel, file, n.ID, "messageRef", fmt.Sprintf("%q is not a message in this document", n.MessageRef))
 			}
 		case ParallelGateway, ExclusiveGateway:
 			if d := gatewayShape(file, n); d != nil {

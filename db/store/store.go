@@ -13,6 +13,9 @@ var (
 	ErrConflict            = errors.New("store contention or stale state; retry from fresh data")
 	ErrLeaseLost           = errors.New("work claim is no longer current")
 	ErrInvalidArgument     = errors.New("invalid store argument")
+	// ErrDuplicateSubscription reports another ACTIVE subscription for the
+	// same (message name, correlation key) pair.
+	ErrDuplicateSubscription = errors.New("an active subscription already uses this message name and correlation key")
 )
 
 // Clock returns authoritative UTC Unix milliseconds. Stores sharing a
@@ -95,6 +98,19 @@ type Tx interface {
 	// CloseFork changes an OPEN fork to CLOSED. The caller checks readiness.
 	CloseFork(id string) error
 
+	// InsertMessageSubscription adds an ACTIVE subscription for a waiting
+	// activation. Another ACTIVE subscription for the same pair returns
+	// ErrDuplicateSubscription without writing.
+	InsertMessageSubscription(NewMessageSubscription) error
+	// FindActiveSubscription returns the ACTIVE subscription for the exact
+	// pair and, on PostgreSQL, locks it for the rest of the transaction.
+	// No ACTIVE subscription returns ErrNotFound.
+	FindActiveSubscription(messageName, correlationKey string) (MessageSubscription, error)
+	// CloseMessageSubscription changes an ACTIVE subscription to a terminal state.
+	CloseMessageSubscription(activationID string, next SubscriptionState) error
+	// CancelInstanceSubscriptions cancels every ACTIVE subscription of the instance.
+	CancelInstanceSubscriptions(instanceID string) error
+
 	GetIncident(instanceID string, revision int64) (Incident, error)
 	// GetCurrentIncident returns the instance's incident with the highest
 	// revision. It is current only while the instance is in INCIDENT.
@@ -124,6 +140,8 @@ const (
 	// EditVariables and RetryIncident target {"instanceId"}.
 	EditVariables CommandKind = "EditVariables"
 	RetryIncident CommandKind = "RetryIncident"
+	// Correlate targets {} and carries messageName, correlationKey, variables.
+	Correlate CommandKind = "Correlate"
 )
 
 type Command struct {
@@ -413,4 +431,23 @@ type Incident struct {
 	Revision                 int64
 	ElementID, Code, Message string
 	RetryInput               Object
+}
+
+type NewMessageSubscription struct {
+	ActivationID, InstanceID, ElementID string
+	MessageName, CorrelationKey         string
+	CreatedAt                           int64
+}
+
+type SubscriptionState string
+
+const (
+	SubscriptionActive    SubscriptionState = "ACTIVE"
+	SubscriptionConsumed  SubscriptionState = "CONSUMED"
+	SubscriptionCancelled SubscriptionState = "CANCELLED"
+)
+
+type MessageSubscription struct {
+	NewMessageSubscription
+	State SubscriptionState
 }

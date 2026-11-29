@@ -94,7 +94,8 @@ these waits with a fixed sleep.
 ### Broker adapter contract (port in R1, first real transport in R2b)
 
 The delivery body is `{schemaVersion:1,key,kind,target,payload}`; `target`
-contains **only** IDs from path placeholders (`{}` for Start and Deploy);
+contains **only** IDs from path placeholders (`{}` for Start, Deploy and
+Correlate);
 `payload` is exactly the command body from the route table. Example:
 
 ```json

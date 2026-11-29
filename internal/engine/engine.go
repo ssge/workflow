@@ -116,6 +116,13 @@ func normalize(command application.Command) (store.Command, error) {
 		if _, err := application.ParseRepair(command.Kind, payload); err != nil {
 			return store.Command{}, err
 		}
+	case application.Correlate:
+		if len(target) != 0 {
+			return store.Command{}, errors.New("Correlate requires no target")
+		}
+		if _, err := application.ParseCorrelation(payload); err != nil {
+			return store.Command{}, err
+		}
 	default:
 		return store.Command{}, errors.New("unknown command kind")
 	}

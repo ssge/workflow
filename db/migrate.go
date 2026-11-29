@@ -53,6 +53,7 @@ var migrations = []migration{
 		return guard(tx, "fork_terminal", "forks", "UPDATE", "OLD.state = 'CLOSED'")
 	}},
 	{nil, repairMigration},
+	{[]any{&MessageSubscription{}}, correlationMigration},
 }
 
 // Migrate applies only the missing suffix. Run once per installation before runners start.

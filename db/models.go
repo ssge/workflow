@@ -134,3 +134,16 @@ type JoinArrival struct {
 	ActivationID   string            `gorm:"not null"`
 	Branch         *BranchActivation `gorm:"belongsTo:BranchActivation;foreignKey:ForkID,BranchFlowID,ActivationID;references:ForkID,BranchFlowID,ActivationID"`
 }
+
+// MessageSubscription is one message wait (migration 6). The partial unique
+// index admits at most one ACTIVE subscription per (message name, key) pair.
+type MessageSubscription struct {
+	ActivationID   string      `gorm:"primaryKey;not null"`
+	InstanceID     string      `gorm:"not null;index:subscriptions_by_instance,where:state = 'ACTIVE'"`
+	ElementID      string      `gorm:"not null"`
+	MessageName    string      `gorm:"not null;uniqueIndex:active_subscription,priority:1,where:state = 'ACTIVE';check:message_name <> ''"`
+	CorrelationKey string      `gorm:"not null;uniqueIndex:active_subscription,priority:2,where:state = 'ACTIVE';check:correlation_key <> ''"`
+	State          string      `gorm:"not null;default:ACTIVE;check:state IN ('ACTIVE','CONSUMED','CANCELLED')"`
+	CreatedAt      int64       `gorm:"not null;autoCreateTime:false"`
+	Activation     *Activation `gorm:"belongsTo:Activation;foreignKey:InstanceID,ActivationID;references:InstanceID,ActivationID"`
+}

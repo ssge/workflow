@@ -136,6 +136,11 @@ func decodeDeliveryCommand(kind string, target map[string]json.RawMessage, paylo
 			return command, false
 		}
 		command = application.Command{Kind: application.CommandKind(kind), Target: map[string]string{"instanceId": instanceID}, Payload: payload}
+	case string(application.Correlate):
+		if !emptyObject(target) || !validCorrelation(payload) {
+			return command, false
+		}
+		command = application.Command{Kind: application.Correlate, Target: map[string]string{}, Payload: payload}
 	default:
 		return command, false
 	}

@@ -33,6 +33,7 @@ func NewHandler(service application.Service) http.Handler {
 	mux.HandleFunc("/v1/instances/{instanceId}/history", handler.history)
 	mux.HandleFunc("/v1/instances/{instanceId}/variables", handler.repair(application.EditVariables))
 	mux.HandleFunc("/v1/instances/{instanceId}/retry", handler.repair(application.RetryIncident))
+	mux.HandleFunc("/v1/messages", handler.correlate)
 	mux.HandleFunc("/v1/tasks/{taskId}", handler.task)
 	mux.HandleFunc("/v1/tasks/{taskId}/complete", handler.completeTask)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -365,6 +366,42 @@ func (h *Handler) repair(kind application.CommandKind) http.HandlerFunc {
 		}
 		writeReceipt(w, receipt)
 	}
+}
+
+// correlate admits Correlate. Like repair, the validated body is the payload.
+func (h *Handler) correlate(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	key, ok := commandKey(w, r)
+	if !ok {
+		return
+	}
+	body, ok := requestBody(w, r)
+	if !ok {
+		return
+	}
+	if !validCorrelation(body) {
+		writeInvalidRequest(w)
+		return
+	}
+	receipt, err := h.service.Accept(r.Context(), key, application.Command{
+		Kind: application.Correlate, Target: map[string]string{}, Payload: body,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeReceipt(w, receipt)
+}
+
+func validCorrelation(body []byte) bool {
+	payload, err := evaluator.ParseVariables(body)
+	if err != nil {
+		return false
+	}
+	_, err = application.ParseCorrelation(payload)
+	return err == nil
 }
 
 func validRepair(kind application.CommandKind, body []byte) bool {

@@ -59,6 +59,7 @@ fixture.
 | `parallelGateway` split | One incoming and at least two unconditional outgoing flows. Consume incoming token; create one fork occurrence and one branch token per outgoing in one commit. |
 | `parallelGateway` join | At least two incoming and one unconditional outgoing. Record arrival for this fork occurrence and incoming flow; park until every expected incoming has arrived. Consume the group and release **one** successor atomically. Never count arrivals from another visit or instance. |
 | Interrupting `boundaryEvent` with `timerEventDefinition/timeDuration` | One per user-task host in R1. `cancelActivity` omitted or `true`. Accept a positive fixed whole-second literal `PT<n>S` and the fixture spelling `PT<n>s` (1..2,147,483,647 seconds). Persist `dueAt = enteredAt + duration`. No early firing, no repeating wake-up after a winner. Boundary outgoing and normal outgoing are independent even when they target the same node. |
+| `intermediateCatchEvent` with one `messageEventDefinition` (accepted in R2b) | `messageRef` names a root `bpmn:message` with a non-empty `name` and exactly one `zeebe:subscription correlationKey="= expr"`. One incoming and one outgoing. On entry evaluate the key; a result that is not a non-empty string is `EVALUATION_ERROR`. Store one active subscription and park the token. A second active wait for the same `(messageName,correlationKey)` is incident `AMBIGUOUS_SUBSCRIPTION`; retry re-attempts the subscription. A matching `Correlate` merges its variables and takes the outgoing flow once. No buffering of earlier messages. |
 
 **Structured parallel subset.** A split must have a unique matching join:
 follow each outgoing branch to the first parallel gateway; it must be the
@@ -73,7 +74,9 @@ unstructured BPMN synchronization.
 Examples rejected in R1: service jobs, message catches/starts, subprocesses,
 multi-instance markers, inclusive gateways, non-interrupting/cyclic/date
 timers, populated extension properties and execution listeners. R2b and R4
-add particular constructs; they do not relax the default rejection rule.
+add particular constructs; they do not relax the default rejection rule. R2b
+accepts only the intermediate message catch above; message start, boundary,
+throw and end events and other catch definitions stay rejected.
 
 ## FEEL and data
 

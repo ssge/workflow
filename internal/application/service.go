@@ -16,6 +16,8 @@ const (
 	// EditVariables and RetryIncident target {"instanceId"}; see ParseRepair.
 	EditVariables CommandKind = "EditVariables"
 	RetryIncident CommandKind = "RetryIncident"
+	// Correlate targets {} and delivers one message; see ParseCorrelation.
+	Correlate CommandKind = "Correlate"
 )
 
 type Command struct {

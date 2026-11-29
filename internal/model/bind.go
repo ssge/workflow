@@ -71,6 +71,11 @@ func (p *Plan) bind(file string, compile dmn.Compiler) *Diagnostic {
 		p.expressions[source] = fn
 		return nil
 	}
+	for _, m := range p.data.Messages {
+		if d := marked(m.ID, "correlationKey", m.CorrelationKey); d != nil {
+			return d
+		}
+	}
 	for _, n := range p.data.Nodes {
 		switch n.Kind {
 		case StartEvent:

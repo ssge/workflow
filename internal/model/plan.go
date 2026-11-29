@@ -86,6 +86,9 @@ const (
 	ExclusiveGateway NodeKind = "exclusiveGateway"
 	ParallelGateway  NodeKind = "parallelGateway"
 	BoundaryEvent    NodeKind = "boundaryEvent"
+	// IntermediateCatchEvent is a message catch (R2b): it parks one token
+	// until a Correlate command matches its subscription.
+	IntermediateCatchEvent NodeKind = "intermediateCatchEvent"
 )
 
 type OutputMapping struct {
@@ -108,12 +111,20 @@ type Node struct {
 	GatewayDirection string          `json:"gatewayDirection,omitempty"`
 	AttachedToRef    string          `json:"attachedToRef,omitempty"`
 	DurationSeconds  int64           `json:"durationSeconds,omitempty"`
+	MessageRef       string          `json:"messageRef,omitempty"`
 
 	incoming, outgoing []string
 }
 
 func (n Node) Incoming() []string { return slices.Clone(n.incoming) }
 func (n Node) Outgoing() []string { return slices.Clone(n.outgoing) }
+
+// Message is a root-level bpmn:message with its zeebe:subscription key.
+type Message struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	CorrelationKey string `json:"correlationKey"`
+}
 
 type SequenceFlow struct {
 	ID        string `json:"id"`
@@ -132,6 +143,7 @@ type planData struct {
 	Sources         []Source       `json:"sources"`
 	Nodes           []Node         `json:"nodes"`
 	Flows           []SequenceFlow `json:"flows"`
+	Messages        []Message      `json:"messages,omitempty"`
 }
 
 // Plan exposes only value snapshots. Unmarshaling replaces the destination;
@@ -143,6 +155,7 @@ type Plan struct {
 	start       string
 	boundaries  map[string]string
 	peers       map[string]string
+	messages    map[string]int
 	expressions map[string]Expression
 	forms       map[string]*form.Template
 	decisions   map[string]*dmn.Decision
@@ -227,6 +240,13 @@ func (c Compiler) Restore(b []byte) (*Plan, error) {
 func (p Plan) Expression(source string) (Expression, bool) {
 	e, ok := p.expressions[source]
 	return e, ok
+}
+func (p Plan) Message(id string) (Message, bool) {
+	i, ok := p.messages[id]
+	if !ok {
+		return Message{}, false
+	}
+	return p.data.Messages[i], true
 }
 func (p Plan) Boundary(hostID string) (Node, bool) { return p.Node(p.boundaries[hostID]) }
 

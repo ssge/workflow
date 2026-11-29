@@ -314,6 +314,33 @@ paths:
         '409': {$ref: '#/components/responses/KeyConflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
 
+  /messages:
+    post:
+      operationId: correlate
+      summary: Correlate one message with the single active subscription for its name and key
+      description: |
+        Matching happens when the command is applied, not when it is accepted;
+        a message that arrives before the wait is not buffered. A match consumes
+        the subscription, merges variables as root writes and resumes the
+        waiting instance once, creating one STEP revision. No active
+        subscription fails with NO_SUBSCRIPTION. A match whose instance is in
+        INCIDENT fails with INSTANCE_IN_INCIDENT and keeps the subscription.
+        The broker envelope uses kind Correlate, target {} and this body as
+        payload.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CorrelateRequest'}
+            example: {messageName: Order delivered, correlationKey: order-42, variables: {count: 5}}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '409': {$ref: '#/components/responses/KeyConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
   /tasks:
     get:
       operationId: listTasks
@@ -431,6 +458,8 @@ components:
             started: {value: {operationId: op-7, status: SUCCEEDED, result: {instanceId: i-4, processKey: Process_Collect_from_Form, version: 1}}}
             completedTask: {value: {operationId: op-8, status: SUCCEEDED, result: {taskId: t-9, instanceId: i-4, revision: 5}}}
             repaired: {value: {operationId: op-10, status: SUCCEEDED, result: {instanceId: i-4, revision: 4}}}
+            correlated: {value: {operationId: op-13, status: SUCCEEDED, result: {instanceId: i-5, revision: 3}}}
+            noSubscription: {value: {operationId: op-14, status: FAILED, error: {code: NO_SUBSCRIPTION, message: No active subscription matches the message.}}}
             revisionConflict:
               value:
                 operationId: op-11
@@ -557,10 +586,20 @@ components:
         taskId: {$ref: '#/components/schemas/Id'}
         instanceId: {$ref: '#/components/schemas/Id'}
         revision: {$ref: '#/components/schemas/PositiveInteger'}
+    CorrelateRequest:
+      type: object
+      additionalProperties: false
+      required: [messageName, correlationKey, variables]
+      properties:
+        messageName: {type: string, minLength: 1}
+        correlationKey: {type: string, minLength: 1}
+        variables:
+          $ref: '#/components/schemas/Variables'
+          description: Root writes merged into the instance variables on a match; may be empty.
     RepairResult:
       type: object
       additionalProperties: false
-      description: Result of EditVariables and RetryIncident; revision is the new instance revision.
+      description: Result of EditVariables, RetryIncident and Correlate; revision is the new instance revision.
       required: [instanceId, revision]
       properties:
         instanceId: {$ref: '#/components/schemas/Id'}
@@ -579,7 +618,7 @@ components:
         error: {$ref: '#/components/schemas/Error'}
     CommandFailure:
       properties:
-        code: {enum: [INVALID_MODEL, UNSUPPORTED_FEATURE, NOT_FOUND, TASK_NOT_OPEN, INSTANCE_IN_INCIDENT, INVALID_FIELDS, REVISION_CONFLICT, INVALID_STATE]}
+        code: {enum: [INVALID_MODEL, UNSUPPORTED_FEATURE, NOT_FOUND, TASK_NOT_OPEN, INSTANCE_IN_INCIDENT, INVALID_FIELDS, REVISION_CONFLICT, INVALID_STATE, NO_SUBSCRIPTION]}
       allOf:
         - $ref: '#/components/schemas/Error'
         - if: {properties: {code: {enum: [INVALID_MODEL, UNSUPPORTED_FEATURE]}}}
@@ -645,7 +684,9 @@ components:
             - type: object
               required: [code, elementId, message]
               properties:
-                code: {type: string}
+                code:
+                  type: string
+                  description: For example EVALUATION_ERROR, NO_ROUTE, or AMBIGUOUS_SUBSCRIPTION when another active wait holds the same message name and correlation key.
                 elementId: {$ref: '#/components/schemas/Id'}
                 message: {type: string}
     InstanceStatus: {type: string, enum: [RUNNING, INCIDENT, COMPLETED]}

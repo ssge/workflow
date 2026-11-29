@@ -54,6 +54,12 @@ func readProcess(src Source, data *planData) (map[string]declarations, *Diagnost
 			}
 		case xml.Name{Space: bpmnDI, Local: "BPMNDiagram"}:
 			// Geometry is preserved in the source, not in the executable graph.
+		case bpmn("message"):
+			m, d := r.readMessage(child)
+			if d != nil {
+				return nil, d
+			}
+			data.Messages = append(data.Messages, m)
 		default:
 			if d := r.metadata(child, root.id); d != nil {
 				return nil, d
@@ -70,7 +76,7 @@ func readProcess(src Source, data *planData) (map[string]declarations, *Diagnost
 	refs := make(map[string]declarations)
 	for _, e := range process.children {
 		switch e.Name {
-		case bpmn("startEvent"), bpmn("endEvent"), bpmn("scriptTask"), bpmn("businessRuleTask"), bpmn("userTask"), bpmn("exclusiveGateway"), bpmn("parallelGateway"), bpmn("boundaryEvent"):
+		case bpmn("startEvent"), bpmn("endEvent"), bpmn("scriptTask"), bpmn("businessRuleTask"), bpmn("userTask"), bpmn("exclusiveGateway"), bpmn("parallelGateway"), bpmn("boundaryEvent"), bpmn("intermediateCatchEvent"):
 			n := Node{ID: e.id, Kind: NodeKind(e.Name.Local), Name: e.attr("name")}
 			decl, d := r.readNode(e, &n)
 			if d != nil {
@@ -112,10 +118,11 @@ func readProcess(src Source, data *planData) (map[string]declarations, *Diagnost
 type declarations struct{ incoming, outgoing []string }
 
 var requiredElements = map[NodeKind][]xml.Name{
-	UserTask:         {zeebe("userTask"), zeebe("formDefinition")},
-	ScriptTask:       {zeebe("script")},
-	BusinessRuleTask: {zeebe("calledDecision")},
-	BoundaryEvent:    {bpmn("timerEventDefinition")},
+	UserTask:               {zeebe("userTask"), zeebe("formDefinition")},
+	ScriptTask:             {zeebe("script")},
+	BusinessRuleTask:       {zeebe("calledDecision")},
+	BoundaryEvent:          {bpmn("timerEventDefinition")},
+	IntermediateCatchEvent: {bpmn("messageEventDefinition")},
 }
 
 func (r bpmnReader) readNode(e *element, n *Node) (declarations, *Diagnostic) {
@@ -172,6 +179,26 @@ func (r bpmnReader) readNode(e *element, n *Node) (declarations, *Diagnostic) {
 				return refs, d
 			}
 			n.DurationSeconds = seconds
+		case bpmn("messageEventDefinition"):
+			if n.Kind != IntermediateCatchEvent {
+				return refs, r.unsupported(child, n.ID)
+			}
+			if seen[child.Name] {
+				return refs, problem(InvalidModel, r.file, n.ID, "messageEventDefinition", "duplicate message definition")
+			}
+			seen[child.Name] = true
+			if d := r.container(child, n.ID, "messageRef"); d != nil {
+				return refs, d
+			}
+			for _, grandchild := range child.children {
+				if d := r.metadata(grandchild, n.ID); d != nil {
+					return refs, d
+				}
+			}
+			n.MessageRef = strings.TrimSpace(child.attr("messageRef"))
+			if n.MessageRef == "" {
+				return refs, problem(InvalidModel, r.file, n.ID, "messageRef", "missing message reference")
+			}
 		case bpmn("incoming"), bpmn("outgoing"):
 			if d := r.attributes(child, e.id); d != nil {
 				return refs, d
@@ -197,6 +224,60 @@ func (r bpmnReader) readNode(e *element, n *Node) (declarations, *Diagnostic) {
 		}
 	}
 	return refs, nil
+}
+
+// readMessage accepts a named message whose only executable content is one
+// zeebe:subscription with a marked FEEL correlation key (compiled in bind).
+func (r bpmnReader) readMessage(e *element) (Message, *Diagnostic) {
+	m := Message{ID: e.id, Name: e.attr("name")}
+	if d := r.container(e, e.id, "name"); d != nil {
+		return m, d
+	}
+	if m.Name == "" {
+		return m, problem(InvalidModel, r.file, e.id, "name", "message needs a non-empty name")
+	}
+	var extensions, subscription bool
+	for _, child := range e.children {
+		if child.Name != bpmn("extensionElements") {
+			if d := r.metadata(child, e.id); d != nil {
+				return m, d
+			}
+			continue
+		}
+		if extensions {
+			return m, problem(InvalidModel, r.file, e.id, "extensionElements", "duplicate extension container")
+		}
+		extensions = true
+		if d := r.container(child, e.id); d != nil {
+			return m, d
+		}
+		for _, ext := range child.children {
+			switch ext.Name {
+			case zeebe("properties"):
+				if d := r.leaf(ext, e.id); d != nil {
+					return m, d
+				}
+			case zeebe("subscription"):
+				if subscription {
+					return m, problem(InvalidModel, r.file, e.id, "subscription", "duplicate subscription")
+				}
+				subscription = true
+				if d := r.leaf(ext, e.id, "correlationKey"); d != nil {
+					return m, d
+				}
+				m.CorrelationKey = ext.attr("correlationKey")
+				if strings.TrimSpace(m.CorrelationKey) == "" {
+					return m, problem(InvalidModel, r.file, e.id, "correlationKey", "missing correlation key expression")
+				}
+			default:
+				return m, r.unsupported(ext, e.id)
+			}
+		}
+	}
+	if !subscription {
+		return m, problem(InvalidModel, r.file, e.id, "subscription", "message needs a zeebe:subscription with a correlation key")
+	}
+	return m, nil
 }
 
 // The default for any child not handled by an executable element reader is

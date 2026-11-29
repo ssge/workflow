@@ -2,7 +2,7 @@
 
 The [Go/GORM models](models.go) define the tables, relationships, constraints
 and indexes for both backends. The [versioned migrator](migrate.go) creates
-them in five stages. [Column types](types.go) handle dialect differences in
+them in six stages. [Column types](types.go) handle dialect differences in
 JSON, command keys and the timer-only foreign key. [Database guards](guards.go)
 use trigger DDL where GORM has no equivalent; callbacks would not protect
 writes made outside the ORM. There is no second schema in SQL files.
@@ -16,6 +16,7 @@ transactions that use these internal tables.
 | 3 | 1b / B4 | Boundary timers and the timer work reference |
 | 4 | 1c / C1 | Fork occurrences, branch identity and join arrivals |
 | 5 | 2 / 2A | Repair command and journal kinds; instance listing index |
+| 6 | 2 / 2D | Message subscriptions (one `ACTIVE` per message name and key); Correlate command kind |
 
 ## Applying migrations
 
@@ -132,6 +133,18 @@ without changing its `ReadyAt`, so a retried timer keeps its deadline.
 `Tx.ListTransitions` pages one instance's journal after an exclusive revision.
 Version 5 widens the operation and journal kind checks in place; on SQLite it
 edits the stored `CHECK` text because SQLite cannot alter a constraint.
+
+For R2b correlation, `Tx.InsertMessageSubscription` records one `ACTIVE`
+subscription per waiting catch activation. A partial unique index admits at
+most one `ACTIVE` row per `(message_name, correlation_key)` on both backends;
+a second active pair returns `ErrDuplicateSubscription` and writes nothing.
+`Tx.FindActiveSubscription` reads the active pair and, on PostgreSQL, locks it
+so a concurrent correlation sees it consumed. `Tx.CloseMessageSubscription`
+compares `ACTIVE` and writes `CONSUMED` or `CANCELLED`;
+`Tx.CancelInstanceSubscriptions` cancels any remaining active rows of a
+completed instance. Subscription identity is immutable, terminal rows are
+final and rows are never deleted. Version 6 also widens the operation kind
+check to `Correlate`.
 
 ## Verification
 

@@ -69,6 +69,8 @@ func (e *Engine) applyCommand(tx store.Tx, op store.Operation) (*store.Outcome, 
 		return e.completeTask(tx, target["taskId"], payload.Fields)
 	case store.EditVariables, store.RetryIncident:
 		return e.repair(tx, op.Command)
+	case store.Correlate:
+		return e.correlate(tx, op.Command)
 	default:
 		return nil, fmt.Errorf("unexpected command kind %q", op.Command.Kind)
 	}
@@ -207,6 +209,12 @@ func (e *Engine) step(tx store.Tx, item store.WorkItem) error {
 		next = flow.TargetRef
 	case model.EndEvent:
 		change.Status, change.EndedAt, change.Entry.Kind = store.InstanceCompleted, &now, store.TransitionCompleted
+		// A completed instance cannot be resumed; no wait may stay correlatable.
+		if err := tx.CancelInstanceSubscriptions(in.ID); err != nil {
+			return err
+		}
+	case model.IntermediateCatchEvent:
+		return subscribe(tx, plan, node, in, visit, change)
 	case model.UserTask:
 		template, ok := plan.Form(node.FormID)
 		if !ok {

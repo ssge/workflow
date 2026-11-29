@@ -65,7 +65,7 @@ def check(backend, sql, connection):
                        env={**os.environ, "WORKFLOW_DATABASE_CONNECTION": connection})
 
     migrate()
-    assert sql("SELECT count(*) FROM schema_migrations", query=True) == "5"
+    assert sql("SELECT count(*) FROM schema_migrations", query=True) == "6"
 
     sql("""INSERT INTO definitions VALUES ('p',1,'r1','[]','{}',0);
            INSERT INTO definition_heads VALUES ('p',1);
@@ -93,6 +93,9 @@ def check(backend, sql, connection):
            INSERT INTO transitions VALUES ('b',2,'VARIABLES_EDITED',NULL,0), ('b',3,'INCIDENT_RETRIED','node',0);""")
     sql("""INSERT INTO operations(operation_id,idempotency_key,kind,target,payload)
            VALUES ('migrate','migrate','Migrate','{}','{}')""", reject=True)
+    # Migration 6 adds the Correlate command kind only.
+    sql("""INSERT INTO operations(operation_id,idempotency_key,kind,target,payload)
+           VALUES ('correlate','correlate','Correlate','{}','{}')""")
     sql("INSERT INTO transitions VALUES ('b',4,'MIGRATED',NULL,0)", reject=True)
     sql("INSERT INTO transitions VALUES ('b',4,'STARTED',NULL,0)", reject=True)
     sql("UPDATE operations SET status='FAILED',error='{}' WHERE operation_id='op'")
@@ -131,6 +134,23 @@ def check(backend, sql, connection):
     sql("INSERT INTO join_arrivals VALUES ('f','incoming-left','left','j')", reject=True)
     sql("""INSERT INTO work_items(work_id,kind,instance_id,activation_id,ready_at)
            VALUES ('wrong','STEP','a','x',0)""", reject=True)
+    # At most one ACTIVE subscription per (message name, correlation key).
+    sql("""INSERT INTO message_subscriptions(activation_id,instance_id,element_id,message_name,correlation_key,created_at)
+           VALUES ('j','a','catch','m','k',0)""")
+    for values in ["('x','b','catch','m','k',0)", "('x','a','catch','m','other',0)",
+                   "('missing','a','catch','m','other',0)", "('x','b','catch','m','',0)",
+                   "('x','b','catch','','other',0)", "('j','a','catch','m','other',0)"]:
+        sql(f"""INSERT INTO message_subscriptions(activation_id,instance_id,element_id,message_name,correlation_key,created_at)
+                VALUES {values}""", reject=True)
+    sql("UPDATE message_subscriptions SET correlation_key='other' WHERE activation_id='j'", reject=True)
+    sql("UPDATE message_subscriptions SET state='WAITING' WHERE activation_id='j'", reject=True)
+    sql("DELETE FROM message_subscriptions WHERE activation_id='j'", reject=True)
+    sql("UPDATE message_subscriptions SET state='CONSUMED' WHERE activation_id='j'")
+    sql("UPDATE message_subscriptions SET state='ACTIVE' WHERE activation_id='j'", reject=True)
+    sql("""INSERT INTO message_subscriptions(activation_id,instance_id,element_id,message_name,correlation_key,created_at)
+           VALUES ('x','b','catch','m','k',0)""")
+    sql("""INSERT INTO message_subscriptions(activation_id,instance_id,element_id,message_name,correlation_key,created_at)
+           VALUES ('u','a','catch','m','k',0)""", reject=True)
     sql("""INSERT INTO transitions VALUES ('a',2,'INCIDENT_RAISED','form',2);
            INSERT INTO incidents(instance_id,revision,work_id,element_id,code,message,retry_input)
                VALUES ('a',2,'step','form','EVALUATION_ERROR','bad input','{}');""")

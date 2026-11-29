@@ -36,16 +36,55 @@ func (tx *runtimeTx) ListUserTasks(query store.TaskQuery) ([]store.TaskRecord, e
 		return nil, fmt.Errorf("%w: task query requires status and positive limit", store.ErrInvalidArgument)
 	}
 	q := tx.db.Table("user_tasks AS tasks").
-		Select("tasks.*, activations.element_id, instances.instance_id, instances.process_key, instances.version, instances.status AS instance_status, instances.revision, instances.variables, instances.created_at AS instance_created_at, instances.ended_at, timers.due_at").
+		Select("tasks.*, activations.element_id, instances.instance_id, instances.process_key, instances.version, instances.status AS instance_status, instances.revision, instances.variables, instances.created_at AS instance_created_at, instances.ended_at, timers.due_at, "+tx.processName("definitions")+" AS process_name").
 		Joins("JOIN activations ON activations.activation_id = tasks.activation_id").
 		Joins("JOIN instances ON instances.instance_id = activations.instance_id").
+		Joins("JOIN definitions ON definitions.process_key = instances.process_key AND definitions.version = instances.version").
 		Joins("LEFT JOIN boundary_timers AS timers ON timers.activation_id = tasks.activation_id").
 		Where("tasks.status = ?", query.Status)
 	if query.InstanceID != "" {
 		q = q.Where("instances.instance_id = ?", query.InstanceID)
 	}
-	if query.AfterCreatedAt != nil {
-		q = q.Where("(tasks.created_at > ?) OR (tasks.created_at = ? AND tasks.task_id > ?)", *query.AfterCreatedAt, *query.AfterCreatedAt, query.AfterID)
+	if query.ElementID != "" {
+		q = q.Where("activations.element_id = ?", query.ElementID)
+	}
+	if query.DueFrom != nil {
+		q = q.Where("timers.due_at >= ?", *query.DueFrom)
+	}
+	if query.DueBefore != nil {
+		q = q.Where("timers.due_at < ?", *query.DueBefore)
+	}
+	if query.HasDueAt != nil {
+		if *query.HasDueAt {
+			q = q.Where("timers.due_at IS NOT NULL")
+		} else {
+			q = q.Where("timers.due_at IS NULL")
+		}
+	}
+	after := query.After
+	switch query.Sort {
+	case "", store.TaskCreatedAsc:
+		if after != nil {
+			q = q.Where("(tasks.created_at > ?) OR (tasks.created_at = ? AND tasks.task_id > ?)", after.CreatedAt, after.CreatedAt, after.ID)
+		}
+		q = q.Order("tasks.created_at ASC, tasks.task_id ASC")
+	case store.TaskCreatedDesc:
+		if after != nil {
+			q = q.Where("(tasks.created_at < ?) OR (tasks.created_at = ? AND tasks.task_id > ?)", after.CreatedAt, after.CreatedAt, after.ID)
+		}
+		q = q.Order("tasks.created_at DESC, tasks.task_id ASC")
+	case store.TaskDueAsc:
+		switch {
+		case after == nil:
+		case after.DueAt == nil:
+			q = q.Where("timers.due_at IS NULL AND tasks.task_id > ?", after.ID)
+		default:
+			q = q.Where("timers.due_at IS NULL OR timers.due_at > ? OR (timers.due_at = ? AND tasks.task_id > ?)", *after.DueAt, *after.DueAt, after.ID)
+		}
+		// Both backends then agree on the undated bucket's place.
+		q = q.Order("CASE WHEN timers.due_at IS NULL THEN 1 ELSE 0 END ASC, timers.due_at ASC, tasks.task_id ASC")
+	default:
+		return nil, fmt.Errorf("%w: unknown task sort %q", store.ErrInvalidArgument, query.Sort)
 	}
 	type row struct {
 		UserTask
@@ -59,9 +98,10 @@ func (tx *runtimeTx) ListUserTasks(query store.TaskQuery) ([]store.TaskRecord, e
 		InstanceCreatedAt int64
 		EndedAt           *int64
 		DueAt             *int64
+		ProcessName       string
 	}
 	var rows []row
-	if err := q.Order("tasks.created_at ASC, tasks.task_id ASC").Limit(query.Limit).Scan(&rows).Error; err != nil {
+	if err := q.Limit(query.Limit).Scan(&rows).Error; err != nil {
 		return nil, storeError(err)
 	}
 	out := make([]store.TaskRecord, 0, len(rows))
@@ -73,7 +113,7 @@ func (tx *runtimeTx) ListUserTasks(query store.TaskQuery) ([]store.TaskRecord, e
 				Status: store.InstanceStatus(row.InstanceStatus), Revision: row.Revision, Variables: store.Object(row.Variables),
 				CreatedAt: row.InstanceCreatedAt, EndedAt: row.EndedAt,
 			},
-			ElementID: row.ElementID, DueAt: row.DueAt,
+			ElementID: row.ElementID, ProcessName: row.ProcessName, DueAt: row.DueAt,
 		})
 	}
 	return out, nil

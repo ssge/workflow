@@ -169,6 +169,57 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
 
+  /definitions:
+    get:
+      operationId: listDefinitions
+      summary: List published process keys with their head version, in byte order of key
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of catalog rows, including keys never started. No search or totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Definition'}
+                  nextCursor: {$ref: '#/components/schemas/NextCursor'}
+              example:
+                items:
+                  - {processKey: Review, processName: Review request, currentVersion: 2, publishedAt: '2026-01-01T12:00:00Z'}
+                nextCursor: null
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
+  /definitions/{processKey}/versions/{version}/bpmn:
+    get:
+      operationId: getDefinitionBpmn
+      summary: Read the immutable original BPMN source of exactly one version
+      parameters:
+        - name: processKey
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: version
+          in: path
+          required: true
+          description: A positive decimal integer; anything else is 400.
+          schema: {$ref: '#/components/schemas/PositiveInteger'}
+      responses:
+        '200':
+          description: The deployed BPMN file, diagram interchange included; never the plan, DMN or forms.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DefinitionSource'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
   /definitions/{processKey}/versions:
     get:
       operationId: listDefinitionVersions
@@ -182,7 +233,7 @@ paths:
         - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
-          description: One page of definition versions and their current drain labels.
+          description: One page of definition versions, their current drain labels and running pins.
           content:
             application/json:
               schema:
@@ -244,6 +295,33 @@ paths:
                   - {instanceId: i-4, revision: 3, kind: INCIDENT_RAISED, elementId: Activity_Add, at: '2026-01-01T12:00:00.500Z'}
                   - {instanceId: i-4, revision: 4, kind: VARIABLES_EDITED, at: '2026-01-01T12:05:00Z'}
                 nextCursor: null
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
+  /instances/{instanceId}/positions:
+    get:
+      operationId: getInstancePositions
+      summary: Read an instance's live positions from one committed state
+      description: Never advances execution. Pin, revision, status, incident and positions describe the same commit.
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+      responses:
+        '200':
+          description: Live positions grouped by element and state; COMPLETED instances have none.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Positions'}
+              example:
+                instanceId: i-4
+                processKey: Review
+                version: 1
+                revision: 7
+                status: INCIDENT
+                incidentElementId: Activity_Add
+                positions:
+                  - {elementId: Activity_Add, state: READY, count: 1}
+                  - {elementId: Catch_Payment, state: WAIT_MESSAGE, count: 1}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -344,16 +422,41 @@ paths:
   /tasks:
     get:
       operationId: listTasks
-      summary: List human tasks by creation time and then task ID, ascending
+      summary: List human tasks in the chosen order, then by task ID ascending
+      description: >-
+        Filters and sort apply before the limit. A cursor carries the sort keys
+        (including the undated bucket of dueAsc) and is rejected with other
+        filters or another sort.
       parameters:
         - name: instanceId
           in: query
+          description: Exact match.
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: elementId
+          in: query
+          description: Exact BPMN element ID; combines with instanceId.
           schema: {$ref: '#/components/schemas/Id'}
         - name: status
           in: query
           schema:
             $ref: '#/components/schemas/TaskStatus'
             default: OPEN
+        - name: sort
+          in: query
+          description: dueAsc lists dated tasks soonest first, then undated tasks.
+          schema: {type: string, enum: [createdAsc, createdDesc, dueAsc], default: createdAsc}
+        - name: dueFrom
+          in: query
+          description: Inclusive RFC 3339 lower bound on dueAt; matches dated tasks only.
+          schema: {type: string, format: date-time}
+        - name: dueBefore
+          in: query
+          description: Exclusive RFC 3339 upper bound on dueAt, later than dueFrom; matches dated tasks only.
+          schema: {type: string, format: date-time}
+        - name: hasDueAt
+          in: query
+          description: Keep only dated (true) or undated (false) tasks. false cannot combine with a due bound.
+          schema: {type: boolean}
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -389,6 +492,8 @@ paths:
                 taskId: t-9
                 instanceId: i-4
                 elementId: Activity_Review
+                processKey: Review
+                processName: Review request
                 version: 1
                 status: OPEN
                 createdAt: '2026-01-01T12:00:00Z'
@@ -660,12 +765,63 @@ components:
                   currentRevision: {$ref: '#/components/schemas/PositiveInteger'}
     DefinitionVersion:
       type: object
-      required: [processKey, version, label, createdAt]
+      required: [processKey, version, label, createdAt, runningInstanceCount]
       properties:
         processKey: {$ref: '#/components/schemas/Id'}
         version: {$ref: '#/components/schemas/PositiveInteger'}
         label: {type: string, enum: [CURRENT, DRAINING, DRAINED]}
         createdAt: {$ref: '#/components/schemas/Timestamp'}
+        runningInstanceCount:
+          type: integer
+          minimum: 0
+          description: Committed RUNNING instances pinned to exactly this version (INCIDENT and COMPLETED excluded).
+    Definition:
+      type: object
+      required: [processKey, processName, currentVersion, publishedAt]
+      properties:
+        processKey: {$ref: '#/components/schemas/Id'}
+        processName: {$ref: '#/components/schemas/ProcessName'}
+        currentVersion: {$ref: '#/components/schemas/PositiveInteger'}
+        publishedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: The head version's createdAt.
+    DefinitionSource:
+      type: object
+      required: [processKey, version, fileName, bpmnXml]
+      properties:
+        processKey: {$ref: '#/components/schemas/Id'}
+        version: {$ref: '#/components/schemas/PositiveInteger'}
+        fileName: {type: string}
+        bpmnXml: {type: string, description: Exact deployed source text.}
+    ProcessName:
+      type: [string, 'null']
+      description: The BPMN process name of the version; null when absent or blank.
+    Positions:
+      type: object
+      required: [instanceId, processKey, version, revision, status, incidentElementId, positions]
+      properties:
+        instanceId: {$ref: '#/components/schemas/Id'}
+        processKey: {$ref: '#/components/schemas/Id'}
+        version: {$ref: '#/components/schemas/PositiveInteger'}
+        revision: {$ref: '#/components/schemas/PositiveInteger'}
+        status: {$ref: '#/components/schemas/InstanceStatus'}
+        incidentElementId:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Id'
+        positions:
+          type: array
+          description: Ordered by elementId, then state in enum order. An armed boundary timer is not a position.
+          items:
+            type: object
+            required: [elementId, state, count]
+            properties:
+              elementId: {$ref: '#/components/schemas/Id'}
+              state:
+                type: string
+                enum: [WAIT_TASK, WAIT_MESSAGE, WAIT_JOIN, READY]
+                description: READY covers any other live position, including one frozen by an incident.
+              count: {type: integer, minimum: 1}
     Instance:
       type: object
       required: [instanceId, processKey, version, status, revision, variables, createdAt, endedAt, incident]
@@ -714,11 +870,15 @@ components:
     TaskStatus: {type: string, enum: [OPEN, COMPLETED, CANCELLED]}
     TaskSummary:
       type: object
-      required: [taskId, instanceId, elementId, version, status, createdAt, dueAt]
+      required: [taskId, instanceId, elementId, processKey, processName, version, status, createdAt, dueAt]
       properties:
         taskId: {$ref: '#/components/schemas/Id'}
         instanceId: {$ref: '#/components/schemas/Id'}
         elementId: {$ref: '#/components/schemas/Id'}
+        processKey: {$ref: '#/components/schemas/Id'}
+        processName:
+          $ref: '#/components/schemas/ProcessName'
+          description: Read from the task's pinned version; a renamed successor does not relabel it.
         version: {$ref: '#/components/schemas/PositiveInteger'}
         status: {$ref: '#/components/schemas/TaskStatus'}
         createdAt: {$ref: '#/components/schemas/Timestamp'}

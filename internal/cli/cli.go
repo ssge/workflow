@@ -35,14 +35,20 @@ Every successful call prints one public API JSON object on stdout.
 
 Commands (mutations print a receipt; add --wait to poll to the terminal operation):
   deploy FILE...                         publish a bundle (names are file base names)
+  definitions list                       list published process keys [--limit N] [--cursor C]
   definitions versions PROCESS_KEY       list versions [--limit N] [--cursor C]
+  definitions bpmn PROCESS_KEY VERSION   print one version's original BPMN source
   instances start PROCESS_KEY            [--variables JSON]
   instances list                         [--process-key K] [--version N] [--status S] [--limit N] [--cursor C]
   instances show INSTANCE_ID
   instances history INSTANCE_ID          [--limit N] [--cursor C]
+  instances positions INSTANCE_ID        live positions at one committed revision
   instances edit INSTANCE_ID --expected-revision N [--set KEY=JSON]... [--unset KEY]...
   instances retry INSTANCE_ID --expected-revision N
-  tasks list                             [--instance-id ID] [--status S] [--limit N] [--cursor C]
+  tasks list                             [--instance-id ID] [--element-id E] [--status S]
+                                         [--sort createdAsc|createdDesc|dueAsc]
+                                         [--due-from RFC3339] [--due-before RFC3339]
+                                         [--has-due-at true|false] [--limit N] [--cursor C]
   tasks show TASK_ID
   tasks complete TASK_ID                 [--fields JSON]
   operations show OPERATION_ID | --key IDEMPOTENCY_KEY
@@ -66,7 +72,7 @@ const (
 )
 
 type command struct {
-	positional string // "", "one", "many" or "optional"
+	positional string // "", "one", "two", "many" or "optional"
 	flags      map[string]flagKind
 	run        func(*invocation) int
 }
@@ -97,16 +103,21 @@ func commandFlags(extra map[string]flagKind) map[string]flagKind {
 
 var commands = map[string]command{
 	"deploy":               {"many", commandFlags(nil), deploy},
+	"definitions list":     {"", listFlags(), listDefinitions},
 	"definitions versions": {"one", listFlags(), definitionVersions},
+	"definitions bpmn":     {"two", nil, definitionSource},
 	"instances start":      {"one", commandFlags(map[string]flagKind{"variables": single}), startInstance},
 	"instances list":       {"", listFlags("process-key", "version", "status"), listInstances},
 	"instances show":       {"one", nil, showInstance},
 	"instances history":    {"one", listFlags(), instanceHistory},
+	"instances positions":  {"one", nil, instancePositions},
 	"instances edit": {"one", commandFlags(map[string]flagKind{
 		"expected-revision": single, "set": multi, "unset": multi,
 	}), editVariables},
 	"instances retry": {"one", commandFlags(map[string]flagKind{"expected-revision": single}), retryIncident},
-	"tasks list":      {"", listFlags("instance-id", "status"), listTasks},
+	"tasks list": {"", listFlags(
+		"instance-id", "element-id", "status", "sort", "due-from", "due-before", "has-due-at",
+	), listTasks},
 	"tasks show":      {"one", nil, showTask},
 	"tasks complete":  {"one", commandFlags(map[string]flagKind{"fields": single}), completeTask},
 	"operations show": {"optional", map[string]flagKind{"key": single}, showOperation},
@@ -241,6 +252,8 @@ func checkPositional(want string, got []string) error {
 		return usagef("unexpected argument %q", got[0])
 	case want == "one" && len(got) != 1:
 		return usagef("expected exactly one argument, got %d", len(got))
+	case want == "two" && len(got) != 2:
+		return usagef("expected exactly two arguments, got %d", len(got))
 	case want == "optional" && len(got) > 1:
 		return usagef("expected at most one argument, got %d", len(got))
 	case want == "many" && len(got) == 0:
@@ -377,6 +390,14 @@ func deploy(in *invocation) int {
 	return in.submit("/v1/deployments", map[string]any{"files": files})
 }
 
+func listDefinitions(in *invocation) int {
+	return in.page("/v1/definitions", nil)
+}
+
+func definitionSource(in *invocation) int {
+	return in.read(apiclient.Path("definitions", in.args[0], "versions", in.args[1], "bpmn"), nil)
+}
+
 func definitionVersions(in *invocation) int {
 	return in.page(apiclient.Path("definitions", in.args[0], "versions"), nil)
 }
@@ -412,6 +433,10 @@ func showInstance(in *invocation) int {
 
 func instanceHistory(in *invocation) int {
 	return in.page(apiclient.Path("instances", in.args[0], "history"), nil)
+}
+
+func instancePositions(in *invocation) int {
+	return in.read(apiclient.Path("instances", in.args[0], "positions"), nil)
 }
 
 func editVariables(in *invocation) int {
@@ -454,11 +479,13 @@ func retryIncident(in *invocation) int {
 
 func listTasks(in *invocation) int {
 	query := url.Values{}
-	if in.has("instance-id") {
-		query.Set("instanceId", in.value("instance-id"))
-	}
-	if in.has("status") {
-		query.Set("status", in.value("status"))
+	for flag, param := range map[string]string{
+		"instance-id": "instanceId", "element-id": "elementId", "status": "status", "sort": "sort",
+		"due-from": "dueFrom", "due-before": "dueBefore", "has-due-at": "hasDueAt",
+	} {
+		if in.has(flag) {
+			query.Set(param, in.value(flag))
+		}
 	}
 	return in.page("/v1/tasks", query)
 }

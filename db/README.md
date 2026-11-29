@@ -93,8 +93,20 @@ are supplied by callers.
   filters by caller-selected statuses. These reads return facts, not drain
   labels. PostgreSQL uses `READ COMMITTED`, so separate reads in a callback
   can see intervening commits.
-- `Tx.ListUserTasks` returns ordered task records joined to their activation
-  and pinned instance, with the original absolute deadline when present.
+- `Store.ReadSnapshot` runs read callbacks against one committed state
+  (PostgreSQL `REPEATABLE READ READ ONLY`; a SQLite transaction is already
+  serializable) and always rolls back. R2c reads use it so that catalog,
+  version counts, task and position responses describe one commit.
+  `Tx.ListCatalog` pages heads by process key in byte order (`COLLATE "C"`
+  on PostgreSQL) with the head plan's process name; `Tx.ListPinCounts`
+  groups pins of listed versions by status; `Tx.ListLivePositions` returns
+  each unconsumed activation with open-task, active-subscription and
+  parked-join facts. No R2c read needs a new table, column or index.
+- `Tx.ListUserTasks` returns ordered task records joined to their activation,
+  pinned instance and pinned version's process name, with the original
+  absolute deadline when present. It filters by instance, element, status
+  and deadline bounds, sorts by creation (either direction) or deadline
+  (undated last), then task ID, and continues strictly after a `TaskKey`.
   Task queries are read-only; resolved form components remain the saved view
   on both open and terminal tasks.
 - `Store.Claim` takes up to the requested limit for one work kind, at or

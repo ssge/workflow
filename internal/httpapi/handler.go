@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ssge/workflow/internal/application"
 	"github.com/ssge/workflow/internal/evaluator"
@@ -28,9 +30,12 @@ func NewHandler(service application.Service) http.Handler {
 	mux.HandleFunc("/v1/tasks", handler.tasks)
 	mux.HandleFunc("/v1/operations/{id}", handler.operation)
 	mux.HandleFunc("/v1/operations/by-key/{urlEncodedKey}", handler.operationByKey)
+	mux.HandleFunc("/v1/definitions", handler.definitions)
 	mux.HandleFunc("/v1/definitions/{processKey}/versions", handler.definitionVersions)
+	mux.HandleFunc("/v1/definitions/{processKey}/versions/{version}/bpmn", handler.definitionSource)
 	mux.HandleFunc("/v1/instances/{instanceId}", handler.instance)
 	mux.HandleFunc("/v1/instances/{instanceId}/history", handler.history)
+	mux.HandleFunc("/v1/instances/{instanceId}/positions", handler.positions)
 	mux.HandleFunc("/v1/instances/{instanceId}/variables", handler.repair(application.EditVariables))
 	mux.HandleFunc("/v1/instances/{instanceId}/retry", handler.repair(application.RetryIncident))
 	mux.HandleFunc("/v1/messages", handler.correlate)
@@ -234,6 +239,40 @@ func (h *Handler) operationByKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (h *Handler) definitions(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
+	limit, cursor, ok := pageParameters(w, r, map[string]bool{})
+	if !ok {
+		return
+	}
+	result, err := h.service.ListDefinitions(r.Context(), limit, cursor)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNilItems(result))
+}
+
+func (h *Handler) definitionSource(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
+	processKey, text := r.PathValue("processKey"), r.PathValue("version")
+	version, err := strconv.ParseInt(text, 10, 64)
+	if processKey == "" || err != nil || version < 1 || strings.TrimLeft(text, "0123456789") != "" {
+		writeInvalidRequest(w)
+		return
+	}
+	result, err := h.service.GetDefinitionSource(r.Context(), processKey, version)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h *Handler) definitionVersions(w http.ResponseWriter, r *http.Request) {
 	if !requireMethod(w, r, http.MethodGet) {
 		return
@@ -310,6 +349,23 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, nonNilItems(result))
+}
+
+func (h *Handler) positions(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
+	id := r.PathValue("instanceId")
+	if id == "" {
+		writeInvalidRequest(w)
+		return
+	}
+	result, err := h.service.GetPositions(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
@@ -422,37 +478,56 @@ func (h *Handler) tasks(w http.ResponseWriter, r *http.Request) {
 		writeInvalidRequest(w)
 		return
 	}
-	if !validateQueryKeys(w, query, "instanceId", "status", "limit", "cursor") {
+	filters := []string{"instanceId", "elementId", "status", "sort", "dueFrom", "dueBefore", "hasDueAt"}
+	if !validateQueryKeys(w, query, append([]string{"limit", "cursor"}, filters...)...) {
 		return
 	}
-	instanceID, ok := oneQueryValue(w, query, "instanceId")
+	value := map[string]string{}
+	for _, name := range filters {
+		values, exists := query[name]
+		if exists && (len(values) != 1 || values[0] == "") {
+			writeInvalidRequest(w)
+			return
+		}
+		value[name] = query.Get(name)
+	}
+	allowed := map[string]bool{}
+	for _, name := range filters {
+		allowed[name] = true
+	}
+	limit, cursor, ok := pageParameters(w, r, allowed)
 	if !ok {
 		return
 	}
-	if values, exists := query["instanceId"]; exists && (len(values) != 1 || values[0] == "") {
+	filter := application.TaskFilter{
+		InstanceID: value["instanceId"], ElementID: value["elementId"],
+		Status: cmp.Or(value["status"], "OPEN"), Sort: value["sort"],
+	}
+	if filter.Status != "OPEN" && filter.Status != "COMPLETED" && filter.Status != "CANCELLED" {
 		writeInvalidRequest(w)
 		return
 	}
-	status, ok := oneQueryValue(w, query, "status")
-	if !ok {
-		return
+	for name, target := range map[string]**time.Time{"dueFrom": &filter.DueFrom, "dueBefore": &filter.DueBefore} {
+		if value[name] == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, value[name])
+		if err != nil {
+			writeInvalidRequest(w)
+			return
+		}
+		*target = &at
 	}
-	if values, exists := query["status"]; exists && (len(values) != 1 || values[0] == "") {
+	switch value["hasDueAt"] {
+	case "":
+	case "true", "false":
+		hasDueAt := value["hasDueAt"] == "true"
+		filter.HasDueAt = &hasDueAt
+	default:
 		writeInvalidRequest(w)
 		return
 	}
-	limit, cursor, ok := pageParameters(w, r, map[string]bool{"instanceId": true, "status": true})
-	if !ok {
-		return
-	}
-	if _, exists := query["status"]; !exists {
-		status = "OPEN"
-	}
-	if status != "OPEN" && status != "COMPLETED" && status != "CANCELLED" {
-		writeInvalidRequest(w)
-		return
-	}
-	result, err := h.service.ListTasks(r.Context(), instanceID, status, limit, cursor)
+	result, err := h.service.ListTaskInbox(r.Context(), filter, limit, cursor)
 	if err != nil {
 		writeServiceError(w, err)
 		return

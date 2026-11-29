@@ -86,6 +86,12 @@ func (t *tools) definitions() []definition {
 		commandTool("deploy", "Publish a bundle of BPMN, DMN and form files as a new process version (POST /v1/deployments). Returns a receipt.",
 			schema(`"files":{"type":"array","minItems":1,"items":{"type":"object","properties":{"name":{"type":"string"},"content":{"type":"string","description":"Complete UTF-8 source text."}},"required":["name","content"],"additionalProperties":false}},`+keyProperty, "files"),
 			t.deploy),
+		readTool("list_definitions", "List published process keys with their head version and process name, in byte order of key (GET /v1/definitions).",
+			schema(pageProperties),
+			t.listDefinitions),
+		readTool("get_definition_bpmn", "Read the original BPMN source of one exact version, diagram included (GET /v1/definitions/{processKey}/versions/{version}/bpmn).",
+			schema(`"processKey":{"type":"string","minLength":1},"version":{"type":"integer","minimum":1}`, "processKey", "version"),
+			t.getDefinitionBPMN),
 		readTool("list_definition_versions", "List published versions of a process key, ascending (GET /v1/definitions/{processKey}/versions).",
 			schema(`"processKey":{"type":"string","minLength":1},`+pageProperties, "processKey"),
 			t.definitionVersions),
@@ -101,14 +107,17 @@ func (t *tools) definitions() []definition {
 		readTool("get_history", "Read the transition journal of an instance in ascending revision order (GET /v1/instances/{instanceId}/history).",
 			schema(`"instanceId":{"type":"string","minLength":1},`+pageProperties, "instanceId"),
 			t.getHistory),
+		readTool("get_positions", "Read an instance's live positions grouped by element and state at one committed revision (GET /v1/instances/{instanceId}/positions).",
+			schema(`"instanceId":{"type":"string","minLength":1}`, "instanceId"),
+			t.getPositions),
 		commandTool("edit_variables", "Patch root variables against an expected revision (POST /v1/instances/{instanceId}/variables). Returns a receipt; a stale revision fails with REVISION_CONFLICT.",
 			schema(`"instanceId":{"type":"string","minLength":1},"expectedRevision":{"type":"integer","minimum":0},"set":{"type":"object","description":"Keys to set to JSON values (explicit null is a value)."},"setJson":{"type":"string","description":"Alternative to set: a JSON object as text, sent verbatim (exact decimals)."},"unset":{"type":"array","items":{"type":"string"},"description":"Keys to delete."},`+keyProperty, "instanceId", "expectedRevision"),
 			t.editVariables),
 		commandTool("retry_incident", "Retry the failed step of an instance in INCIDENT against an expected revision (POST /v1/instances/{instanceId}/retry). Returns a receipt.",
 			schema(`"instanceId":{"type":"string","minLength":1},"expectedRevision":{"type":"integer","minimum":0},`+keyProperty, "instanceId", "expectedRevision"),
 			t.retryIncident),
-		readTool("list_tasks", "List user tasks (GET /v1/tasks); status defaults to OPEN.",
-			schema(`"instanceId":{"type":"string"},"status":{"type":"string","enum":["OPEN","COMPLETED","CANCELLED"]},`+pageProperties),
+		readTool("list_tasks", "List user tasks (GET /v1/tasks); status defaults to OPEN and sort to createdAsc. Due filters match dated tasks only.",
+			schema(`"instanceId":{"type":"string"},"elementId":{"type":"string"},"status":{"type":"string","enum":["OPEN","COMPLETED","CANCELLED"]},"sort":{"type":"string","enum":["createdAsc","createdDesc","dueAsc"]},"dueFrom":{"type":"string","format":"date-time","description":"Inclusive RFC 3339 lower bound on dueAt."},"dueBefore":{"type":"string","format":"date-time","description":"Exclusive RFC 3339 upper bound on dueAt."},"hasDueAt":{"type":"boolean","description":"Keep only dated (true) or undated (false) tasks."},`+pageProperties),
 			t.listTasks),
 		readTool("get_task", "Read a task with its saved resolved form components (GET /v1/tasks/{taskId}).",
 			schema(`"taskId":{"type":"string","minLength":1}`, "taskId"),
@@ -307,6 +316,23 @@ func (t *tools) deploy(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 	return t.command(ctx, a, "/v1/deployments", body)
 }
 
+func (t *tools) listDefinitions(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return t.page(ctx, args(req), "/v1/definitions", nil)
+}
+
+func (t *tools) getDefinitionBPMN(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	a := args(req)
+	key, err := a.str("processKey", true)
+	if err != nil {
+		return errorResult(err), nil
+	}
+	version, _, err := a.integer("version", true)
+	if err != nil {
+		return errorResult(err), nil
+	}
+	return t.read(ctx, apiclient.Path("definitions", key, "versions", version, "bpmn"), nil)
+}
+
 func (t *tools) definitionVersions(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	a := args(req)
 	key, err := a.str("processKey", true)
@@ -371,6 +397,14 @@ func (t *tools) getHistory(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	return t.page(ctx, a, apiclient.Path("instances", id, "history"), nil)
 }
 
+func (t *tools) getPositions(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	id, err := args(req).str("instanceId", true)
+	if err != nil {
+		return errorResult(err), nil
+	}
+	return t.read(ctx, apiclient.Path("instances", id, "positions"), nil)
+}
+
 func (t *tools) editVariables(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	a := args(req)
 	id, err := a.str("instanceId", true)
@@ -424,7 +458,7 @@ func (t *tools) retryIncident(ctx context.Context, req mcp.CallToolRequest) (*mc
 func (t *tools) listTasks(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	a := args(req)
 	query := url.Values{}
-	for _, name := range []string{"instanceId", "status"} {
+	for _, name := range []string{"instanceId", "elementId", "status", "sort", "dueFrom", "dueBefore"} {
 		value, err := a.str(name, false)
 		if err != nil {
 			return errorResult(err), nil
@@ -432,6 +466,13 @@ func (t *tools) listTasks(ctx context.Context, req mcp.CallToolRequest) (*mcp.Ca
 		if value != "" {
 			query.Set(name, value)
 		}
+	}
+	switch value := a["hasDueAt"].(type) {
+	case nil:
+	case bool:
+		query.Set("hasDueAt", strconv.FormatBool(value))
+	default:
+		return errorResult(argumentError("hasDueAt must be a boolean")), nil
 	}
 	return t.page(ctx, a, "/v1/tasks", query)
 }

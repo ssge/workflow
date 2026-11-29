@@ -326,6 +326,7 @@ Events after #125 [Refresh]       Coverage since ... | through offset 125
 | Find and inspect instance, history | `GET /instances`, `/instances/{id}`, `/instances/{id}/history` | `instances list/show/history` / `list_instances`, `get_instance`, `get_history` |
 | Edit variables, retry incident | `POST .../variables`, `.../retry`; poll operation | `instances edit/retry` / `edit_variables`, `retry_incident` |
 | Inbox, render, submit | `GET /tasks`, `/tasks/{id}`; `POST .../complete`; poll operation | `tasks list/show/complete` / `list_tasks`, `get_task`, `complete_task` |
+| Catalog, versions, diagrams (R2c) | `GET /definitions`, `.../versions`, `.../versions/{version}/bpmn`, `/instances/{id}/positions` | `definitions list/versions/bpmn`, `instances positions` / `list_definitions`, `list_definition_versions`, `get_definition_bpmn`, `get_positions` |
 | Check command result | `GET /operations/{id}` | `operations show` / `get_operation` |
 | Migrate; observe; analyze | R3 preview/apply routes; R5 runner/engine/feed reads; R6 aggregate reads | No UI-only route, query or write; these surfaces can be built independently of the engine. |
 
@@ -339,15 +340,18 @@ and hold no database configuration:
 * `workflow` serves the browser UI at `/ui/` from the same listener as `/v1`
   (React + TypeScript, built into `ui/dist` and embedded in the binary).
   Screens: task inbox and form, instances, instance overview/history with
-  variable edit, stale-edit comparison and retry, definitions lookup with
-  deploy and start, receipts, and messages. Sign-in and the "Additional"
-  APIs of the design draft are not part of R2a, so definitions are found by
-  process key.
+  variable edit, stale-edit comparison and retry, definitions with deploy
+  and start, receipts, and messages. Sign-in is not part of R2; from 2E,
+  definitions are browsed in the R2c catalog (`GET /definitions`) rather
+  than looked up by process key.
 * `workflowctl [--url URL] VERB ...` prints API JSON on stdout; commands
   return the receipt or, with `--wait`, the terminal operation. Exit status 1
-  means a rejected request or a `FAILED` operation, 2 a usage error.
+  means a rejected request or a `FAILED` operation, 2 a usage error. R2c
+  adds `definitions list`, `definitions bpmn PROCESS_KEY VERSION`,
+  `instances positions INSTANCE_ID` and the `tasks list` flags
+  `--element-id`, `--sort`, `--due-from`, `--due-before` and `--has-due-at`.
 * `workflow-mcp [--url URL]` serves the tool names in the table above over
-  MCP stdio. `setJson`/`variablesJson` accept a JSON object as text for
+  MCP stdio; `list_tasks` takes the R2c inbox filters and sort. `setJson`/`variablesJson` accept a JSON object as text for
   numbers whose digits must survive exactly.
 
 `--url` defaults to `WORKFLOW_URL`, then `http://localhost:8080`.

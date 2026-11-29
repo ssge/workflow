@@ -55,13 +55,11 @@ func (e *Engine) ListDefinitionVersions(ctx context.Context, key string, limit i
 	if key == "" || limit < 1 || limit > 200 || !valid {
 		return page, serviceError(400, "INVALID_REQUEST", "invalid definition list parameters")
 	}
-	err := e.store.WithTransaction(ctx, func(tx store.Tx) error {
+	err := e.store.ReadSnapshot(ctx, func(tx store.Tx) error {
 		versions, err := tx.ListDefinitions(key, after, limit+1)
 		if err != nil || len(versions) == 0 {
 			return err
 		}
-		// Read the head after the version page: at READ COMMITTED, a head
-		// read first could predate a version returned by the subsequent list.
 		head, err := tx.GetHead(key)
 		if err != nil {
 			return err
@@ -71,21 +69,36 @@ func (e *Engine) ListDefinitionVersions(ctx context.Context, key string, limit i
 			next := versionCursor(versions[limit-1].Ref)
 			page.NextCursor = &next
 		}
+		numbers := make([]int64, 0, len(versions))
+		for _, version := range versions {
+			numbers = append(numbers, version.Ref.Version)
+		}
+		counts, err := tx.ListPinCounts(key, numbers)
+		if err != nil {
+			return err
+		}
+		running, live := map[int64]int64{}, map[int64]int64{}
+		for _, count := range counts {
+			switch count.Status {
+			case store.InstanceRunning:
+				running[count.Version] += count.Count
+				live[count.Version] += count.Count
+			case store.InstanceIncident:
+				live[count.Version] += count.Count
+			}
+		}
 		for _, version := range versions {
 			label := "CURRENT"
 			if version.Ref != head {
-				count, err := tx.CountInstancePins(version.Ref, store.InstanceRunning, store.InstanceIncident)
-				if err != nil {
-					return err
-				}
 				label = "DRAINED"
-				if count != 0 {
+				if live[version.Ref.Version] != 0 {
 					label = "DRAINING"
 				}
 			}
 			page.Items = append(page.Items, application.DefinitionVersion{
 				ProcessKey: version.Ref.ProcessKey, Version: version.Ref.Version,
 				Label: label, CreatedAt: time.UnixMilli(version.CreatedAt).UTC(),
+				RunningInstanceCount: running[version.Ref.Version],
 			})
 		}
 		return nil
@@ -278,75 +291,8 @@ func decodeCursor(cursor string, target any) bool {
 	return cursor == encodeCursor(target)
 }
 
-type taskCursor struct {
-	InstanceID string `json:"instanceId"`
-	Status     string `json:"status"`
-	CreatedAt  int64  `json:"createdAt"`
-	TaskID     string `json:"taskId"`
-}
-
 func (e *Engine) ListTasks(ctx context.Context, instanceID, status string, limit int, cursor string) (application.Page[application.TaskSummary], error) {
-	page := application.Page[application.TaskSummary]{Items: []application.TaskSummary{}}
-	if limit == 0 {
-		limit = 50
-	}
-	if status == "" {
-		status = string(store.TaskOpen)
-	}
-	if limit < 1 || limit > 200 ||
-		(status != string(store.TaskOpen) && status != string(store.TaskCompleted) && status != string(store.TaskCancelled)) {
-		return page, serviceError(400, "INVALID_REQUEST", "invalid task list parameters")
-	}
-	var after *int64
-	var afterID string
-	if cursor != "" {
-		raw, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil {
-			return page, serviceError(400, "INVALID_REQUEST", "invalid task cursor")
-		}
-		var decoded taskCursor
-		if err := json.Unmarshal(raw, &decoded); err != nil || decoded.InstanceID != instanceID ||
-			decoded.Status != status || decoded.TaskID == "" {
-			return page, serviceError(400, "INVALID_REQUEST", "task cursor does not match filters")
-		}
-		canonical, _ := json.Marshal(decoded)
-		if cursor != base64.RawURLEncoding.EncodeToString(canonical) {
-			return page, serviceError(400, "INVALID_REQUEST", "invalid task cursor")
-		}
-		after, afterID = &decoded.CreatedAt, decoded.TaskID
-	}
-	var records []store.TaskRecord
-	err := e.store.WithTransaction(ctx, func(tx store.Tx) error {
-		var err error
-		records, err = tx.ListUserTasks(store.TaskQuery{
-			InstanceID: instanceID, Status: status, AfterCreatedAt: after, AfterID: afterID, Limit: limit + 1,
-		})
-		return err
-	})
-	if err != nil {
-		return application.Page[application.TaskSummary]{}, unavailable()
-	}
-	if len(records) > limit {
-		records = records[:limit]
-		last := records[len(records)-1].Task
-		raw, _ := json.Marshal(taskCursor{InstanceID: instanceID, Status: status, CreatedAt: last.CreatedAt, TaskID: last.ID})
-		next := base64.RawURLEncoding.EncodeToString(raw)
-		page.NextCursor = &next
-	}
-	for _, record := range records {
-		task := record.Task
-		summary := application.TaskSummary{
-			TaskID: task.ID, InstanceID: record.Instance.ID, ElementID: record.ElementID,
-			Version: record.Instance.Ref.Version, Status: string(task.Status),
-			CreatedAt: time.UnixMilli(task.CreatedAt).UTC(),
-		}
-		if record.DueAt != nil {
-			due := time.UnixMilli(*record.DueAt).UTC()
-			summary.DueAt = &due
-		}
-		page.Items = append(page.Items, summary)
-	}
-	return page, nil
+	return e.ListTaskInbox(ctx, application.TaskFilter{InstanceID: instanceID, Status: status}, limit, cursor)
 }
 
 func (e *Engine) GetTask(ctx context.Context, id string) (application.Task, error) {
@@ -354,7 +300,8 @@ func (e *Engine) GetTask(ctx context.Context, id string) (application.Task, erro
 	var activation store.Activation
 	var instance store.Instance
 	var timer *store.BoundaryTimer
-	err := e.store.WithTransaction(ctx, func(tx store.Tx) error {
+	var processName string
+	err := e.store.ReadSnapshot(ctx, func(tx store.Tx) error {
 		var err error
 		task, err = tx.GetUserTask(id)
 		if err != nil {
@@ -366,6 +313,9 @@ func (e *Engine) GetTask(ctx context.Context, id string) (application.Task, erro
 		}
 		instance, err = tx.GetInstance(activation.InstanceID)
 		if err != nil {
+			return err
+		}
+		if processName, err = tx.GetProcessName(instance.Ref); err != nil {
 			return err
 		}
 		value, err := tx.GetBoundaryTimer(activation.ID)
@@ -384,6 +334,7 @@ func (e *Engine) GetTask(ctx context.Context, id string) (application.Task, erro
 	out := application.Task{
 		TaskSummary: application.TaskSummary{
 			TaskID: task.ID, InstanceID: instance.ID, ElementID: activation.ElementID,
+			ProcessKey: instance.Ref.ProcessKey, ProcessName: displayName(processName),
 			Version: instance.Ref.Version, Status: string(task.Status),
 			CreatedAt: time.UnixMilli(task.CreatedAt).UTC(),
 		},

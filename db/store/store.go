@@ -25,6 +25,10 @@ type Clock func() int64
 type Store interface {
 	// WithTransaction commits on nil; otherwise it rolls back.
 	WithTransaction(context.Context, func(Tx) error) error
+	// ReadSnapshot runs fn in a read-only transaction whose reads all observe
+	// the same committed state (REPEATABLE READ on PostgreSQL; a SQLite
+	// transaction is serializable). It always rolls back, so nothing commits.
+	ReadSnapshot(context.Context, func(Tx) error) error
 	// Admit commits a pending receipt and command work, or replays the
 	// original receipt and current outcome for an equal normalized command.
 	Admit(context.Context, Admission) (Operation, error)
@@ -56,6 +60,13 @@ type Tx interface {
 	// ListDefinitions returns up to limit versions strictly after afterVersion,
 	// in ascending version order. Start at zero; an unknown key has no versions.
 	ListDefinitions(processKey string, afterVersion int64, limit int) ([]DefinitionVersion, error)
+	// ListCatalog returns up to limit heads with process keys strictly after
+	// afterKey in byte order ("" starts at the first key), each with its head
+	// version's process name and publication time.
+	ListCatalog(afterKey string, limit int) ([]CatalogEntry, error)
+	// GetProcessName returns the BPMN process name recorded in the plan of
+	// the exact ref ("" when absent). An unknown ref returns ErrNotFound.
+	GetProcessName(DefinitionRef) (string, error)
 	// GetHead reads the current ref without reserving it for a start.
 	// An unknown key returns ErrNotFound.
 	GetHead(processKey string) (DefinitionRef, error)
@@ -64,6 +75,9 @@ type Tx interface {
 	// CountInstancePins counts pins for the exact ref in any of statuses;
 	// no statuses counts all pins.
 	CountInstancePins(ref DefinitionRef, statuses ...InstanceStatus) (int64, error)
+	// ListPinCounts counts the instances pinned to each listed version of the
+	// key by status. Absent (version, status) pairs have no row.
+	ListPinCounts(processKey string, versions []int64) ([]PinCount, error)
 	CreateInstanceAtHead(InstanceStart) (Instance, error)
 	GetInstance(id string) (Instance, error)
 	// GetInstanceForUpdate also serializes later writes to the instance with
@@ -125,6 +139,9 @@ type Tx interface {
 	// ListInstances returns up to Limit instances matching the query, ordered
 	// by creation time then instance ID, strictly after the optional key.
 	ListInstances(InstanceQuery) ([]Instance, error)
+	// ListLivePositions returns one fact row per unconsumed activation of the
+	// instance, in no particular order.
+	ListLivePositions(instanceID string) ([]LivePosition, error)
 	// ListTransitions returns up to limit journal entries of one instance
 	// strictly after afterRevision, in ascending revision order.
 	ListTransitions(instanceID string, afterRevision int64, limit int) ([]Transition, error)
@@ -195,6 +212,19 @@ type DefinitionRef struct {
 type DefinitionVersion struct {
 	Ref       DefinitionRef
 	CreatedAt int64
+}
+
+// CatalogEntry describes the head version of one process key.
+type CatalogEntry struct {
+	Head        DefinitionRef
+	ProcessName string
+	CreatedAt   int64
+}
+
+type PinCount struct {
+	Version int64
+	Status  InstanceStatus
+	Count   int64
 }
 
 type Publication struct {
@@ -374,18 +404,57 @@ type UserTask struct {
 	Reason   *TaskCloseReason
 }
 
-type TaskQuery struct {
-	InstanceID, Status string
-	AfterCreatedAt     *int64
-	AfterID            string
-	Limit              int
+type TaskSort string
+
+const (
+	// TaskCreatedAsc orders by creation time, then task ID.
+	TaskCreatedAsc TaskSort = "createdAsc"
+	// TaskCreatedDesc orders by creation time descending, then task ID ascending.
+	TaskCreatedDesc TaskSort = "createdDesc"
+	// TaskDueAsc lists dated tasks by deadline then task ID, then undated
+	// tasks by task ID.
+	TaskDueAsc TaskSort = "dueAsc"
+)
+
+// TaskKey is a task's position in a TaskSort order. A nil DueAt is the
+// undated bucket of TaskDueAsc.
+type TaskKey struct {
+	CreatedAt int64
+	DueAt     *int64
+	ID        string
 }
 
+// TaskQuery filters by each non-zero field. DueFrom (inclusive) and
+// DueBefore (exclusive) match dated tasks only; HasDueAt keeps only dated
+// (true) or undated (false) tasks. An empty Sort is TaskCreatedAsc. After
+// excludes the key and everything before it in the order.
+type TaskQuery struct {
+	InstanceID, ElementID, Status string
+	Sort                          TaskSort
+	DueFrom, DueBefore            *int64
+	HasDueAt                      *bool
+	After                         *TaskKey
+	Limit                         int
+}
+
+// TaskRecord's ProcessName is read from the pinned version's plan ("" when absent).
 type TaskRecord struct {
-	Task      UserTask
-	Instance  Instance
-	ElementID string
-	DueAt     *int64
+	Task        UserTask
+	Instance    Instance
+	ElementID   string
+	ProcessName string
+	DueAt       *int64
+}
+
+// LivePosition reports what holds one unconsumed activation: an OPEN task,
+// an ACTIVE message subscription, or an arrival recorded at the join of an
+// OPEN fork. It carries no work or activation IDs.
+type LivePosition struct {
+	ElementID          string
+	State              ActivationState
+	OpenTask           bool
+	ActiveSubscription bool
+	ParkedAtJoin       bool
 }
 
 type NewBoundaryTimer struct {

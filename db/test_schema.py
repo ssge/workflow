@@ -65,7 +65,7 @@ def check(backend, sql, connection):
                        env={**os.environ, "WORKFLOW_DATABASE_CONNECTION": connection})
 
     migrate()
-    assert sql("SELECT count(*) FROM schema_migrations", query=True) == "4"
+    assert sql("SELECT count(*) FROM schema_migrations", query=True) == "5"
 
     sql("""INSERT INTO definitions VALUES ('p',1,'r1','[]','{}',0);
            INSERT INTO definition_heads VALUES ('p',1);
@@ -85,6 +85,16 @@ def check(backend, sql, connection):
     sql("""INSERT INTO work_items(work_id,kind,operation_id,ready_at)
            VALUES ('cmd2','COMMAND','op',0)""", reject=True)
     sql("UPDATE operations SET status='SUCCEEDED' WHERE operation_id='op'", reject=True)
+
+    # Migration 5 widens the command and journal kinds for R2a repairs only.
+    sql("""INSERT INTO operations(operation_id,idempotency_key,kind,target,payload)
+               VALUES ('edit','edit','EditVariables','{"instanceId":"b"}','{}'),
+                      ('retry','retry','RetryIncident','{"instanceId":"b"}','{}');
+           INSERT INTO transitions VALUES ('b',2,'VARIABLES_EDITED',NULL,0), ('b',3,'INCIDENT_RETRIED','node',0);""")
+    sql("""INSERT INTO operations(operation_id,idempotency_key,kind,target,payload)
+           VALUES ('migrate','migrate','Migrate','{}','{}')""", reject=True)
+    sql("INSERT INTO transitions VALUES ('b',4,'MIGRATED',NULL,0)", reject=True)
+    sql("INSERT INTO transitions VALUES ('b',4,'STARTED',NULL,0)", reject=True)
     sql("UPDATE operations SET status='FAILED',error='{}' WHERE operation_id='op'")
     sql("UPDATE operations SET status='PENDING',error=NULL WHERE operation_id='op'", reject=True)
     sql("UPDATE work_items SET state='LEASED' WHERE work_id='cmd'", reject=True)

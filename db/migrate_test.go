@@ -50,7 +50,7 @@ func TestMigrateRejectsIncompatibleLedger(t *testing.T) {
 		setup func(*gorm.DB) error
 	}{
 		{"unversioned tables", func(s *gorm.DB) error { return s.Migrator().CreateTable(&Definition{}) }},
-		{"future version", func(s *gorm.DB) error { return s.Create(&SchemaMigration{Version: 5}).Error }},
+		{"future version", func(s *gorm.DB) error { return s.Create(&SchemaMigration{Version: int64(len(migrations) + 1)}).Error }},
 		{"gap", func(s *gorm.DB) error { return s.Delete(&SchemaMigration{}, "version = ?", 2).Error }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

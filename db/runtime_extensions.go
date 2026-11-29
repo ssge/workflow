@@ -232,8 +232,5 @@ func (s *runtimeStore) RaiseIncident(ctx context.Context, lease store.Lease, in 
 func (tx *runtimeTx) GetIncident(instanceID string, revision int64) (store.Incident, error) {
 	var row Incident
 	err := tx.db.Take(&row, "instance_id = ? AND revision = ?", instanceID, revision).Error
-	return store.Incident{
-		InstanceID: row.InstanceID, Revision: row.Revision, WorkID: row.WorkID, ElementID: row.ElementID,
-		Code: row.Code, Message: row.Message, RetryInput: store.Object(row.RetryInput),
-	}, storeError(err)
+	return incidentValue(row), storeError(err)
 }

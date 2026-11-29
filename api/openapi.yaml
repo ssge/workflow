@@ -3,7 +3,7 @@ info:
   title: Workflow engine HTTP API
   version: '1.0.0'
   description: |
-    Release 1 only. Bodies are UTF-8 JSON. Reject duplicate object keys and
+    Release 1 plus the R2a inspect and repair routes. Bodies are UTF-8 JSON. Reject duplicate object keys and
     numbers outside the model profile, including inside variables. There is
     no authentication or tenant header. Reads reflect committed state.
 servers:
@@ -46,6 +46,41 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
 
   /instances:
+    get:
+      operationId: listInstances
+      summary: List instance summaries by creation time and then instance ID, ascending
+      description: Summaries omit variables and incident detail. Each filter is optional; a cursor is valid only with the filters that produced it.
+      parameters:
+        - name: processKey
+          in: query
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: version
+          in: query
+          schema: {$ref: '#/components/schemas/PositiveInteger'}
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/InstanceStatus'}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of matching instance summaries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/InstanceSummary'}
+                  nextCursor: {$ref: '#/components/schemas/NextCursor'}
+              example:
+                items:
+                  - {instanceId: i-4, processKey: Process_Collect_from_Form, version: 1, status: INCIDENT, revision: 3, createdAt: '2026-01-01T12:00:00Z', endedAt: null}
+                nextCursor: null
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     post:
       operationId: startInstance
       summary: Start an instance of the current definition
@@ -181,6 +216,104 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
 
+  /instances/{instanceId}/history:
+    get:
+      operationId: getInstanceHistory
+      summary: Page through an instance's transition journal in ascending revision order
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One journal entry per committed revision.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/JournalEntry'}
+                  nextCursor: {$ref: '#/components/schemas/NextCursor'}
+              example:
+                items:
+                  - {instanceId: i-4, revision: 1, kind: STARTED, at: '2026-01-01T12:00:00Z'}
+                  - {instanceId: i-4, revision: 2, kind: STEP, elementId: StartEvent_1, at: '2026-01-01T12:00:00.250Z'}
+                  - {instanceId: i-4, revision: 3, kind: INCIDENT_RAISED, elementId: Activity_Add, at: '2026-01-01T12:00:00.500Z'}
+                  - {instanceId: i-4, revision: 4, kind: VARIABLES_EDITED, at: '2026-01-01T12:05:00Z'}
+                nextCursor: null
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
+  /instances/{instanceId}/variables:
+    post:
+      operationId: editVariables
+      summary: Patch the variables of a running instance or one in incident
+      description: |
+        Admission rejects overlapping set and unset names, duplicate unset
+        names and an empty patch. When applied, a terminal instance fails with
+        INVALID_STATE and a stale expectedRevision fails with REVISION_CONFLICT.
+        Success creates a new revision and keeps any current incident.
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedRevision, set, unset]
+              properties:
+                expectedRevision: {$ref: '#/components/schemas/PositiveInteger'}
+                set:
+                  $ref: '#/components/schemas/Variables'
+                  description: Values to write. An explicit null is stored as a value.
+                unset:
+                  type: array
+                  uniqueItems: true
+                  description: Names to delete. Removing an absent name is harmless.
+                  items: {type: string}
+            example: {expectedRevision: 3, set: {amount: 41}, unset: [error]}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '409': {$ref: '#/components/responses/KeyConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
+  /instances/{instanceId}/retry:
+    post:
+      operationId: retryIncident
+      summary: Clear the current incident and requeue its failed transition
+      description: |
+        Only an instance in INCIDENT can be retried; otherwise the operation
+        fails with INVALID_STATE. A stale expectedRevision fails with
+        REVISION_CONFLICT. Frozen waits resume with their original deadlines.
+        If the transition fails again, it raises a new incident.
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedRevision]
+              properties:
+                expectedRevision: {$ref: '#/components/schemas/PositiveInteger'}
+            example: {expectedRevision: 4}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '409': {$ref: '#/components/responses/KeyConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+
   /tasks:
     get:
       operationId: listTasks
@@ -251,6 +384,12 @@ components:
       required: true
       description: Global across commands and transports. Reuse only for the same normalized request.
       schema: {$ref: '#/components/schemas/CommandKey'}
+    InstanceId:
+      name: instanceId
+      in: path
+      required: true
+      description: Percent-encode the ID as one path segment.
+      schema: {$ref: '#/components/schemas/Id'}
     TaskId:
       name: taskId
       in: path
@@ -291,6 +430,13 @@ components:
             deployed: {value: {operationId: op-6, status: SUCCEEDED, result: {processKey: Process_Collect_from_Form, version: 1}}}
             started: {value: {operationId: op-7, status: SUCCEEDED, result: {instanceId: i-4, processKey: Process_Collect_from_Form, version: 1}}}
             completedTask: {value: {operationId: op-8, status: SUCCEEDED, result: {taskId: t-9, instanceId: i-4, revision: 5}}}
+            repaired: {value: {operationId: op-10, status: SUCCEEDED, result: {instanceId: i-4, revision: 4}}}
+            revisionConflict:
+              value:
+                operationId: op-11
+                status: FAILED
+                error: {code: REVISION_CONFLICT, message: Instance revision has changed., details: {currentRevision: 4}}
+            invalidState: {value: {operationId: op-12, status: FAILED, error: {code: INVALID_STATE, message: Instance is not in incident.}}}
             invalidFields:
               value:
                 operationId: op-9
@@ -377,6 +523,7 @@ components:
             - $ref: '#/components/schemas/DeployResult'
             - $ref: '#/components/schemas/StartResult'
             - $ref: '#/components/schemas/CompleteTaskResult'
+            - $ref: '#/components/schemas/RepairResult'
         error: {$ref: '#/components/schemas/CommandFailure'}
       oneOf:
         - properties: {status: {const: PENDING}}
@@ -410,6 +557,14 @@ components:
         taskId: {$ref: '#/components/schemas/Id'}
         instanceId: {$ref: '#/components/schemas/Id'}
         revision: {$ref: '#/components/schemas/PositiveInteger'}
+    RepairResult:
+      type: object
+      additionalProperties: false
+      description: Result of EditVariables and RetryIncident; revision is the new instance revision.
+      required: [instanceId, revision]
+      properties:
+        instanceId: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/PositiveInteger'}
     Error:
       type: object
       required: [code, message]
@@ -424,7 +579,7 @@ components:
         error: {$ref: '#/components/schemas/Error'}
     CommandFailure:
       properties:
-        code: {enum: [INVALID_MODEL, UNSUPPORTED_FEATURE, NOT_FOUND, TASK_NOT_OPEN, INSTANCE_IN_INCIDENT, INVALID_FIELDS]}
+        code: {enum: [INVALID_MODEL, UNSUPPORTED_FEATURE, NOT_FOUND, TASK_NOT_OPEN, INSTANCE_IN_INCIDENT, INVALID_FIELDS, REVISION_CONFLICT, INVALID_STATE]}
       allOf:
         - $ref: '#/components/schemas/Error'
         - if: {properties: {code: {enum: [INVALID_MODEL, UNSUPPORTED_FEATURE]}}}
@@ -457,6 +612,13 @@ components:
                       properties:
                         key: {type: string}
                         reason: {type: string}
+        - if: {properties: {code: {const: REVISION_CONFLICT}}}
+          then:
+            properties:
+              details:
+                required: [currentRevision]
+                properties:
+                  currentRevision: {$ref: '#/components/schemas/PositiveInteger'}
     DefinitionVersion:
       type: object
       required: [processKey, version, label, createdAt]
@@ -472,7 +634,7 @@ components:
         instanceId: {$ref: '#/components/schemas/Id'}
         processKey: {$ref: '#/components/schemas/Id'}
         version: {$ref: '#/components/schemas/PositiveInteger'}
-        status: {type: string, enum: [RUNNING, INCIDENT, COMPLETED]}
+        status: {$ref: '#/components/schemas/InstanceStatus'}
         revision: {$ref: '#/components/schemas/PositiveInteger'}
         variables: {$ref: '#/components/schemas/Variables'}
         createdAt: {$ref: '#/components/schemas/Timestamp'}
@@ -486,6 +648,28 @@ components:
                 code: {type: string}
                 elementId: {$ref: '#/components/schemas/Id'}
                 message: {type: string}
+    InstanceStatus: {type: string, enum: [RUNNING, INCIDENT, COMPLETED]}
+    InstanceSummary:
+      type: object
+      required: [instanceId, processKey, version, status, revision, createdAt, endedAt]
+      properties:
+        instanceId: {$ref: '#/components/schemas/Id'}
+        processKey: {$ref: '#/components/schemas/Id'}
+        version: {$ref: '#/components/schemas/PositiveInteger'}
+        status: {$ref: '#/components/schemas/InstanceStatus'}
+        revision: {$ref: '#/components/schemas/PositiveInteger'}
+        createdAt: {$ref: '#/components/schemas/Timestamp'}
+        endedAt: {$ref: '#/components/schemas/NullableTimestamp'}
+    JournalEntry:
+      type: object
+      required: [instanceId, revision, kind, at]
+      description: Exactly one entry per committed revision. Absent optional fields do not apply to the kind.
+      properties:
+        instanceId: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/PositiveInteger'}
+        kind: {type: string, enum: [STARTED, STEP, INCIDENT_RAISED, COMPLETED, VARIABLES_EDITED, INCIDENT_RETRIED]}
+        elementId: {$ref: '#/components/schemas/Id'}
+        at: {$ref: '#/components/schemas/Timestamp'}
     TaskStatus: {type: string, enum: [OPEN, COMPLETED, CANCELLED]}
     TaskSummary:
       type: object

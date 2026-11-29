@@ -67,6 +67,8 @@ func (e *Engine) applyCommand(tx store.Tx, op store.Operation) (*store.Outcome, 
 			return nil, err
 		}
 		return e.completeTask(tx, target["taskId"], payload.Fields)
+	case store.EditVariables, store.RetryIncident:
+		return e.repair(tx, op.Command)
 	default:
 		return nil, fmt.Errorf("unexpected command kind %q", op.Command.Kind)
 	}
@@ -768,11 +770,15 @@ func success(result commandResult) (*store.Outcome, error) {
 }
 
 func failure(code, message string, diagnostics []diagnostic) (*store.Outcome, error) {
-	value := application.Failure{Code: code, Message: message}
+	var details map[string]any
 	if len(diagnostics) != 0 {
-		value.Details = map[string]any{"diagnostics": diagnostics}
+		details = map[string]any{"diagnostics": diagnostics}
 	}
-	raw, err := encodeObject(value)
+	return detailedFailure(code, message, details)
+}
+
+func detailedFailure(code, message string, details map[string]any) (*store.Outcome, error) {
+	raw, err := encodeObject(application.Failure{Code: code, Message: message, Details: details})
 	if err != nil {
 		return nil, err
 	}

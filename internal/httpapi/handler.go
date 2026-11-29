@@ -30,6 +30,9 @@ func NewHandler(service application.Service) http.Handler {
 	mux.HandleFunc("/v1/operations/by-key/{urlEncodedKey}", handler.operationByKey)
 	mux.HandleFunc("/v1/definitions/{processKey}/versions", handler.definitionVersions)
 	mux.HandleFunc("/v1/instances/{instanceId}", handler.instance)
+	mux.HandleFunc("/v1/instances/{instanceId}/history", handler.history)
+	mux.HandleFunc("/v1/instances/{instanceId}/variables", handler.repair(application.EditVariables))
+	mux.HandleFunc("/v1/instances/{instanceId}/retry", handler.repair(application.RetryIncident))
 	mux.HandleFunc("/v1/tasks/{taskId}", handler.task)
 	mux.HandleFunc("/v1/tasks/{taskId}/complete", handler.completeTask)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -92,7 +95,13 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) instances(w http.ResponseWriter, r *http.Request) {
-	if !requireMethod(w, r, http.MethodPost) {
+	if r.Method == http.MethodGet {
+		h.listInstances(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		writeFailure(w, http.StatusMethodNotAllowed, application.Failure{Code: "INVALID_REQUEST", Message: "Method not allowed."})
 		return
 	}
 	key, ok := commandKey(w, r)
@@ -260,6 +269,111 @@ func (h *Handler) instance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeInvalidRequest(w)
+		return
+	}
+	var filter application.InstanceFilter
+	for _, name := range []string{"processKey", "version", "status"} {
+		values, exists := query[name]
+		if exists && (len(values) != 1 || values[0] == "") {
+			writeInvalidRequest(w)
+			return
+		}
+	}
+	filter.ProcessKey = query.Get("processKey")
+	filter.Status = query.Get("status")
+	if filter.Status != "" && filter.Status != "RUNNING" && filter.Status != "INCIDENT" && filter.Status != "COMPLETED" {
+		writeInvalidRequest(w)
+		return
+	}
+	if text := query.Get("version"); text != "" {
+		version, err := strconv.ParseInt(text, 10, 64)
+		if err != nil || version < 1 {
+			writeInvalidRequest(w)
+			return
+		}
+		filter.Version = version
+	}
+	limit, cursor, ok := pageParameters(w, r, map[string]bool{"processKey": true, "version": true, "status": true})
+	if !ok {
+		return
+	}
+	result, err := h.service.ListInstances(r.Context(), filter, limit, cursor)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNilItems(result))
+}
+
+func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
+	id := r.PathValue("instanceId")
+	if id == "" {
+		writeInvalidRequest(w)
+		return
+	}
+	limit, cursor, ok := pageParameters(w, r, map[string]bool{})
+	if !ok {
+		return
+	}
+	result, err := h.service.GetInstanceHistory(r.Context(), id, limit, cursor)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNilItems(result))
+}
+
+// repair admits EditVariables or RetryIncident. The validated body is the
+// command payload, as for the broker envelope.
+func (h *Handler) repair(kind application.CommandKind) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, http.MethodPost) {
+			return
+		}
+		id := r.PathValue("instanceId")
+		if id == "" {
+			writeInvalidRequest(w)
+			return
+		}
+		key, ok := commandKey(w, r)
+		if !ok {
+			return
+		}
+		body, ok := requestBody(w, r)
+		if !ok {
+			return
+		}
+		if !validRepair(kind, body) {
+			writeInvalidRequest(w)
+			return
+		}
+		receipt, err := h.service.Accept(r.Context(), key, application.Command{
+			Kind: kind, Target: map[string]string{"instanceId": id}, Payload: body,
+		})
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeReceipt(w, receipt)
+	}
+}
+
+func validRepair(kind application.CommandKind, body []byte) bool {
+	payload, err := evaluator.ParseVariables(body)
+	if err != nil {
+		return false
+	}
+	_, err = application.ParseRepair(kind, payload)
+	return err == nil
 }
 
 func (h *Handler) tasks(w http.ResponseWriter, r *http.Request) {

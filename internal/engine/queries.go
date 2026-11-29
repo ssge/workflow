@@ -124,7 +124,8 @@ func (e *Engine) GetInstance(ctx context.Context, id string) (application.Instan
 			return err
 		}
 		if in.Status == store.InstanceIncident {
-			value, err := tx.GetIncident(in.ID, in.Revision)
+			// A variable edit keeps the incident current at a later revision.
+			value, err := tx.GetCurrentIncident(in.ID)
 			if err != nil {
 				return err
 			}
@@ -150,6 +151,131 @@ func (e *Engine) GetInstance(ctx context.Context, id string) (application.Instan
 		}
 	}
 	return out, nil
+}
+
+type instanceCursor struct {
+	ProcessKey string `json:"processKey"`
+	Version    int64  `json:"version"`
+	Status     string `json:"status"`
+	CreatedAt  int64  `json:"createdAt"`
+	InstanceID string `json:"instanceId"`
+}
+
+func (e *Engine) ListInstances(ctx context.Context, filter application.InstanceFilter, limit int, cursor string) (application.Page[application.InstanceSummary], error) {
+	page := application.Page[application.InstanceSummary]{Items: []application.InstanceSummary{}}
+	if limit == 0 {
+		limit = 50
+	}
+	switch store.InstanceStatus(filter.Status) {
+	case "", store.InstanceRunning, store.InstanceIncident, store.InstanceCompleted:
+	default:
+		return page, serviceError(400, "INVALID_REQUEST", "invalid instance status filter")
+	}
+	if limit < 1 || limit > 200 || filter.Version < 0 {
+		return page, serviceError(400, "INVALID_REQUEST", "invalid instance list parameters")
+	}
+	query := store.InstanceQuery{
+		ProcessKey: filter.ProcessKey, Version: filter.Version, Status: store.InstanceStatus(filter.Status), Limit: limit + 1,
+	}
+	if cursor != "" {
+		var decoded instanceCursor
+		if !decodeCursor(cursor, &decoded) || decoded.InstanceID == "" || decoded.ProcessKey != filter.ProcessKey ||
+			decoded.Version != filter.Version || decoded.Status != filter.Status {
+			return page, serviceError(400, "INVALID_REQUEST", "instance cursor does not match filters")
+		}
+		query.AfterCreatedAt, query.AfterID = &decoded.CreatedAt, decoded.InstanceID
+	}
+	var instances []store.Instance
+	err := e.store.WithTransaction(ctx, func(tx store.Tx) error {
+		var err error
+		instances, err = tx.ListInstances(query)
+		return err
+	})
+	if err != nil {
+		return application.Page[application.InstanceSummary]{}, unavailable()
+	}
+	if len(instances) > limit {
+		instances = instances[:limit]
+		last := instances[limit-1]
+		next := encodeCursor(instanceCursor{
+			ProcessKey: filter.ProcessKey, Version: filter.Version, Status: filter.Status,
+			CreatedAt: last.CreatedAt, InstanceID: last.ID,
+		})
+		page.NextCursor = &next
+	}
+	for _, in := range instances {
+		summary := application.InstanceSummary{
+			InstanceID: in.ID, ProcessKey: in.Ref.ProcessKey, Version: in.Ref.Version,
+			Status: string(in.Status), Revision: in.Revision, CreatedAt: time.UnixMilli(in.CreatedAt).UTC(),
+		}
+		if in.EndedAt != nil {
+			ended := time.UnixMilli(*in.EndedAt).UTC()
+			summary.EndedAt = &ended
+		}
+		page.Items = append(page.Items, summary)
+	}
+	return page, nil
+}
+
+type historyCursor struct {
+	InstanceID string `json:"instanceId"`
+	Revision   int64  `json:"revision"`
+}
+
+func (e *Engine) GetInstanceHistory(ctx context.Context, id string, limit int, cursor string) (application.Page[application.JournalEntry], error) {
+	page := application.Page[application.JournalEntry]{Items: []application.JournalEntry{}}
+	if limit == 0 {
+		limit = 50
+	}
+	if id == "" || limit < 1 || limit > 200 {
+		return page, serviceError(400, "INVALID_REQUEST", "invalid history parameters")
+	}
+	var after int64
+	if cursor != "" {
+		var decoded historyCursor
+		if !decodeCursor(cursor, &decoded) || decoded.InstanceID != id || decoded.Revision < 1 {
+			return page, serviceError(400, "INVALID_REQUEST", "history cursor does not match the instance")
+		}
+		after = decoded.Revision
+	}
+	var entries []store.Transition
+	err := e.store.WithTransaction(ctx, func(tx store.Tx) error {
+		if _, err := tx.GetInstance(id); err != nil {
+			return err
+		}
+		var err error
+		entries, err = tx.ListTransitions(id, after, limit+1)
+		return err
+	})
+	if err != nil {
+		return application.Page[application.JournalEntry]{}, readError(err, "instance not found")
+	}
+	if len(entries) > limit {
+		entries = entries[:limit]
+		next := encodeCursor(historyCursor{InstanceID: id, Revision: entries[limit-1].Revision})
+		page.NextCursor = &next
+	}
+	for _, entry := range entries {
+		page.Items = append(page.Items, application.JournalEntry{
+			InstanceID: entry.InstanceID, Revision: entry.Revision, Kind: string(entry.Kind),
+			ElementID: entry.ElementID, At: time.UnixMilli(entry.AtMS).UTC().Format(time.RFC3339Nano),
+		})
+	}
+	return page, nil
+}
+
+// Cursors are canonical base64url JSON, so that each key has one spelling.
+func encodeCursor(value any) string {
+	raw, _ := json.Marshal(value)
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeCursor(cursor string, target any) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil || json.Unmarshal(raw, target) != nil {
+		return false
+	}
+	return cursor == encodeCursor(target)
 }
 
 type taskCursor struct {

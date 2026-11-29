@@ -52,6 +52,7 @@ var migrations = []migration{
 	{[]any{&Fork{}, &BranchActivation{}, &JoinArrival{}}, func(tx *gorm.DB) error {
 		return guard(tx, "fork_terminal", "forks", "UPDATE", "OLD.state = 'CLOSED'")
 	}},
+	{nil, repairMigration},
 }
 
 // Migrate applies only the missing suffix. Run once per installation before runners start.

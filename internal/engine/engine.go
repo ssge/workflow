@@ -109,6 +109,13 @@ func normalize(command application.Command) (store.Command, error) {
 				return store.Command{}, errors.New("task field values must be strings")
 			}
 		}
+	case application.EditVariables, application.RetryIncident:
+		if len(target) != 1 || command.Target["instanceId"] == "" {
+			return store.Command{}, fmt.Errorf("%s requires an instanceId target", command.Kind)
+		}
+		if _, err := application.ParseRepair(command.Kind, payload); err != nil {
+			return store.Command{}, err
+		}
 	default:
 		return store.Command{}, errors.New("unknown command kind")
 	}

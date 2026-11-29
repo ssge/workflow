@@ -60,6 +60,9 @@ type Tx interface {
 	CountInstancePins(ref DefinitionRef, statuses ...InstanceStatus) (int64, error)
 	CreateInstanceAtHead(InstanceStart) (Instance, error)
 	GetInstance(id string) (Instance, error)
+	// GetInstanceForUpdate also serializes later writes to the instance with
+	// concurrent transactions that use it.
+	GetInstanceForUpdate(id string) (Instance, error)
 	ChangeInstance(InstanceChange) error
 	GetTransition(instanceID string, revision int64) (Transition, error)
 	GetActivation(id string) (Activation, error)
@@ -93,6 +96,18 @@ type Tx interface {
 	CloseFork(id string) error
 
 	GetIncident(instanceID string, revision int64) (Incident, error)
+	// GetCurrentIncident returns the instance's incident with the highest
+	// revision. It is current only while the instance is in INCIDENT.
+	GetCurrentIncident(instanceID string) (Incident, error)
+	// UnblockWork returns BLOCKED work to READY with its original ready time.
+	UnblockWork(workID string) error
+
+	// ListInstances returns up to Limit instances matching the query, ordered
+	// by creation time then instance ID, strictly after the optional key.
+	ListInstances(InstanceQuery) ([]Instance, error)
+	// ListTransitions returns up to limit journal entries of one instance
+	// strictly after afterRevision, in ascending revision order.
+	ListTransitions(instanceID string, afterRevision int64, limit int) ([]Transition, error)
 }
 
 // Object and Array carry complete JSON documents. Ingress/import owns
@@ -106,6 +121,9 @@ const (
 	Deploy       CommandKind = "Deploy"
 	Start        CommandKind = "Start"
 	CompleteTask CommandKind = "CompleteTask"
+	// EditVariables and RetryIncident target {"instanceId"}.
+	EditVariables CommandKind = "EditVariables"
+	RetryIncident CommandKind = "RetryIncident"
 )
 
 type Command struct {
@@ -190,6 +208,17 @@ type Instance struct {
 	EndedAt   *int64
 }
 
+// InstanceQuery filters by each non-zero field. Listed instances omit
+// Variables.
+type InstanceQuery struct {
+	ProcessKey     string
+	Version        int64
+	Status         InstanceStatus
+	AfterCreatedAt *int64
+	AfterID        string
+	Limit          int
+}
+
 // InstanceStart reads and serializes against the current head; creation
 // writes revision 1 and a STARTED entry at CreatedAt.
 type InstanceStart struct {
@@ -212,10 +241,12 @@ type InstanceChange struct {
 type TransitionKind string
 
 const (
-	TransitionStarted        TransitionKind = "STARTED"
-	TransitionStep           TransitionKind = "STEP"
-	TransitionIncidentRaised TransitionKind = "INCIDENT_RAISED"
-	TransitionCompleted      TransitionKind = "COMPLETED"
+	TransitionStarted         TransitionKind = "STARTED"
+	TransitionStep            TransitionKind = "STEP"
+	TransitionIncidentRaised  TransitionKind = "INCIDENT_RAISED"
+	TransitionCompleted       TransitionKind = "COMPLETED"
+	TransitionVariablesEdited TransitionKind = "VARIABLES_EDITED"
+	TransitionIncidentRetried TransitionKind = "INCIDENT_RETRIED"
 )
 
 type JournalEntry struct {

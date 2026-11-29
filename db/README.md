@@ -2,7 +2,7 @@
 
 The [Go/GORM models](models.go) define the tables, relationships, constraints
 and indexes for both backends. The [versioned migrator](migrate.go) creates
-them in four stages. [Column types](types.go) handle dialect differences in
+them in five stages. [Column types](types.go) handle dialect differences in
 JSON, command keys and the timer-only foreign key. [Database guards](guards.go)
 use trigger DDL where GORM has no equivalent; callbacks would not protect
 writes made outside the ORM. There is no second schema in SQL files.
@@ -15,6 +15,7 @@ transactions that use these internal tables.
 | 2 | 1b / B3 | Human tasks and saved form views |
 | 3 | 1b / B4 | Boundary timers and the timer work reference |
 | 4 | 1c / C1 | Fork occurrences, branch identity and join arrivals |
+| 5 | 2 / 2A | Repair command and journal kinds; instance listing index |
 
 ## Applying migrations
 
@@ -119,7 +120,18 @@ STEP or TIMER work `BLOCKED` instead of `DONE`. Claims exclude automatic work
 for instances in `INCIDENT`, preserving ready steps and deadlines while an
 incident is open. Obsolete work on terminal instances can be consumed without
 changing them. Task completion checks the same lifecycle state.
-Incident repair and retry are outside R1.
+
+For R2a repair, `Tx.GetInstanceForUpdate` reads the instance and, on
+PostgreSQL, locks its row for the rest of the transaction; the caller then
+compares lifecycle and revision and writes the repair through
+`Tx.ChangeInstance`. `Tx.GetCurrentIncident` returns the incident with the
+highest revision. `Tx.UnblockWork` returns one `BLOCKED` item to `READY`
+without changing its `ReadyAt`, so a retried timer keeps its deadline.
+`Tx.ListInstances` filters by process key, version and status and pages by
+`(CreatedAt, InstanceID)` after an exclusive key, without loading variables.
+`Tx.ListTransitions` pages one instance's journal after an exclusive revision.
+Version 5 widens the operation and journal kind checks in place; on SQLite it
+edits the stored `CHECK` text because SQLite cannot alter a constraint.
 
 ## Verification
 

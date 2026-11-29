@@ -13,6 +13,9 @@ const (
 	Deploy       CommandKind = "Deploy"
 	Start        CommandKind = "Start"
 	CompleteTask CommandKind = "CompleteTask"
+	// EditVariables and RetryIncident target {"instanceId"}; see ParseRepair.
+	EditVariables CommandKind = "EditVariables"
+	RetryIncident CommandKind = "RetryIncident"
 )
 
 type Command struct {
@@ -69,6 +72,34 @@ type Instance struct {
 	Incident   *Incident       `json:"incident"`
 }
 
+// InstanceFilter matches every non-zero field; the zero value matches all.
+type InstanceFilter struct {
+	ProcessKey string
+	Version    int64
+	Status     string
+}
+
+type InstanceSummary struct {
+	InstanceID string     `json:"instanceId"`
+	ProcessKey string     `json:"processKey"`
+	Version    int64      `json:"version"`
+	Status     string     `json:"status"`
+	Revision   int64      `json:"revision"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	EndedAt    *time.Time `json:"endedAt"`
+}
+
+// JournalEntry is one instance revision. At is RFC 3339 UTC text.
+type JournalEntry struct {
+	InstanceID  string  `json:"instanceId"`
+	Revision    int64   `json:"revision"`
+	Kind        string  `json:"kind"`
+	ElementID   *string `json:"elementId,omitempty"`
+	At          string  `json:"at"`
+	FromVersion *int64  `json:"fromVersion,omitempty"`
+	ToVersion   *int64  `json:"toVersion,omitempty"`
+}
+
 type TaskSummary struct {
 	TaskID     string     `json:"taskId"`
 	InstanceID string     `json:"instanceId"`
@@ -93,6 +124,8 @@ type Service interface {
 	GetOperationByKey(context.Context, string) (Operation, error)
 	ListDefinitionVersions(context.Context, string, int, string) (Page[DefinitionVersion], error)
 	GetInstance(context.Context, string) (Instance, error)
+	ListInstances(context.Context, InstanceFilter, int, string) (Page[InstanceSummary], error)
+	GetInstanceHistory(context.Context, string, int, string) (Page[JournalEntry], error)
 	ListTasks(context.Context, string, string, int, string) (Page[TaskSummary], error)
 	GetTask(context.Context, string) (Task, error)
 }

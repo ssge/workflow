@@ -124,6 +124,12 @@ func decodeDeliveryCommand(kind string, target map[string]json.RawMessage, paylo
 			return command, false
 		}
 		command = application.Command{Kind: application.CompleteTask, Target: map[string]string{"taskId": taskID}, Payload: normalized}
+	case string(application.EditVariables), string(application.RetryIncident):
+		instanceID, valid := exactStringTarget(target, "instanceId")
+		if !valid || !validRepair(application.CommandKind(kind), payload) {
+			return command, false
+		}
+		command = application.Command{Kind: application.CommandKind(kind), Target: map[string]string{"instanceId": instanceID}, Payload: payload}
 	default:
 		return command, false
 	}

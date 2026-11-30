@@ -112,7 +112,7 @@ func testPinnedResources(t *testing.T, h *harness) {
 
 func fixtureResourceSources(t *testing.T, version2 bool) []model.Source {
 	t.Helper()
-	dir := filepath.Join("..", "..", "acceptance", "release1")
+	dir := filepath.Join("..", "..", "acceptance", "release1", "p1-p4")
 	var files []model.Source
 	for _, name := range []string{"flow-form.bpmn", "looping_decision.dmn", "form-textfield.form"} {
 		content, err := os.ReadFile(filepath.Join(dir, name))

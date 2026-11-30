@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="Definitions_Route" name="Route" namespace="http://workflow.test/dmn">
+  <decision id="Decision_Route" name="Route by adjusted amount">
+    <decisionTable id="DecisionTable_Route" hitPolicy="FIRST">
+      <input id="Input_Adjusted"><inputExpression id="InputExpression_Adjusted" typeRef="number"><text>adjusted</text></inputExpression></input>
+      <output id="Output_Route" name="route" typeRef="string"><outputValues id="OutputValues_Route"><text>"low","high"</text></outputValues></output>
+      <rule id="Rule_Low"><inputEntry id="InputEntry_Low"><text>&lt;10</text></inputEntry><outputEntry id="OutputEntry_Low"><text>"low"</text></outputEntry></rule>
+      <rule id="Rule_High"><inputEntry id="InputEntry_High"><text></text></inputEntry><outputEntry id="OutputEntry_High"><text>"high"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>

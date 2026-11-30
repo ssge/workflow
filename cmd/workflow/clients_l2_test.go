@@ -185,7 +185,7 @@ func l2RunCLI(h l2HTTP, args ...string) ([]byte, []byte, int) {
 }
 
 func l2CLI(t *testing.T, h l2HTTP) {
-	fixtureDir := filepath.Join("..", "..", "acceptance", "release1")
+	fixtureDir := filepath.Join("..", "..", "acceptance", "release1", "p1-p4")
 	readOp := func(id string) l2Op { return l2CLIResult[l2Op](t, h, "operations", "show", id) }
 	wrongEnv := h
 	wrongEnv.base = "http://127.0.0.1:0"

@@ -1,0 +1,1 @@
+{"components":[{"label":"Continue","type":"textfield","layout":{"row":"Row_Input","columns":null},"id":"Field_proceed","key":"proceed"}],"type":"default","id":"Form_Work","executionPlatform":"Camunda Cloud","executionPlatformVersion":"8.9.0","exporter":{"name":"Camunda Modeler","version":"5.49.0"},"schemaVersion":19}

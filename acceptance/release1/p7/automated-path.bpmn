@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P7" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:extensionElements><zeebe:ioMapping><zeebe:output source="= amount" target="base"/><zeebe:output source="= base + 1" target="score"/></zeebe:ioMapping></bpmn:extensionElements><bpmn:outgoing>Flow_Start_Adjust</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:scriptTask id="Adjust"><bpmn:extensionElements><zeebe:script expression="= score + 1" resultVariable="adjusted"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Adjust</bpmn:incoming><bpmn:outgoing>Flow_Adjust_Decide</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:businessRuleTask id="Decide"><bpmn:extensionElements><zeebe:calledDecision decisionId="Decision_Route" resultVariable="route"/></bpmn:extensionElements><bpmn:incoming>Flow_Adjust_Decide</bpmn:incoming><bpmn:outgoing>Flow_Decide_Gateway</bpmn:outgoing></bpmn:businessRuleTask>
+    <bpmn:exclusiveGateway id="Route"><bpmn:incoming>Flow_Decide_Gateway</bpmn:incoming><bpmn:outgoing>Flow_Low</bpmn:outgoing><bpmn:outgoing>Flow_High</bpmn:outgoing></bpmn:exclusiveGateway>
+    <bpmn:scriptTask id="MarkLow"><bpmn:extensionElements><zeebe:script expression="= &quot;low&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Low</bpmn:incoming><bpmn:outgoing>Flow_Low_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:scriptTask id="MarkHigh"><bpmn:extensionElements><zeebe:script expression="= &quot;high&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_High</bpmn:incoming><bpmn:outgoing>Flow_High_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="EndLow"><bpmn:incoming>Flow_Low_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:endEvent id="EndHigh"><bpmn:incoming>Flow_High_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Adjust" sourceRef="Start" targetRef="Adjust"/>
+    <bpmn:sequenceFlow id="Flow_Adjust_Decide" sourceRef="Adjust" targetRef="Decide"/>
+    <bpmn:sequenceFlow id="Flow_Decide_Gateway" sourceRef="Decide" targetRef="Route"/>
+    <bpmn:sequenceFlow id="Flow_Low" sourceRef="Route" targetRef="MarkLow"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= route = "low"</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_High" sourceRef="Route" targetRef="MarkHigh"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= route = "high"</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Low_End" sourceRef="MarkLow" targetRef="EndLow"/>
+    <bpmn:sequenceFlow id="Flow_High_End" sourceRef="MarkHigh" targetRef="EndHigh"/>
+  </bpmn:process>
+</bpmn:definitions>

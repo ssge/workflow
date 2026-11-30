@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-//go:embed flow-form.bpmn form-textfield.form looping_decision.dmn
+//go:embed p1-p4 p5 p6 p7 p8 p9 p10
 var fixtureFiles embed.FS
 
 type File struct {
@@ -21,15 +21,33 @@ type File struct {
 }
 
 func FixtureFiles() ([]File, error) {
-	names := []string{"flow-form.bpmn", "form-textfield.form", "looping_decision.dmn"}
-	files := make([]File, 0, len(names))
-	for _, name := range names {
-		content, err := fixtureFiles.ReadFile(name)
-		if err != nil {
-			return nil, fmt.Errorf("read fixture %s: %w", name, err)
-		}
-		files = append(files, File{Name: name, Content: string(content)})
+	return fixtureFilesFrom("p1-p4", "")
+}
+
+func fixtureFilesFrom(directory, processKey string) ([]File, error) {
+	entries, err := fixtureFiles.ReadDir(directory)
+	if err != nil {
+		return nil, fmt.Errorf("read fixture directory %s: %w", directory, err)
 	}
+	files := make([]File, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		content, err := fixtureFiles.ReadFile(directory + "/" + entry.Name())
+		if err != nil {
+			return nil, fmt.Errorf("read fixture %s/%s: %w", directory, entry.Name(), err)
+		}
+		source := string(content)
+		if processKey != "" {
+			source = strings.ReplaceAll(source, "__PROCESS_KEY__", processKey)
+		}
+		files = append(files, File{Name: entry.Name(), Content: source})
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		return strings.HasSuffix(files[i].Name, ".bpmn") &&
+			!strings.HasSuffix(files[j].Name, ".bpmn")
+	})
 	return files, nil
 }
 
@@ -271,6 +289,10 @@ func DefaultScenarios() []Scenario {
 		fixtureScenario("P4-interrupting-timer", append(fixtureCoreCapabilities(), CapabilityTimerWait), nil, runP4),
 		P5ParallelJoinScenario(),
 		P6PinnedVersionScenario(),
+		P7AutomatedPathScenario(),
+		P8SequentialHandoffScenario(),
+		P9ApprovalRoutingScenario(),
+		P10InstanceIsolationScenario(),
 	}
 }
 

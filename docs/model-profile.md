@@ -1,8 +1,8 @@
 # Executable model profile
 
-**R1 target:** import the [BPMN process](../acceptance/release1/flow-form.bpmn),
-[DMN decision](../acceptance/release1/looping_decision.dmn) and
-[Camunda form](../acceptance/release1/form-textfield.form) **unchanged**.
+**R1 target:** import the [BPMN process](../acceptance/release1/p1-p4/flow-form.bpmn),
+[DMN decision](../acceptance/release1/p1-p4/looping_decision.dmn) and
+[Camunda form](../acceptance/release1/p1-p4/form-textfield.form) **unchanged**.
 This is a whitelist of execution behavior, not a claim of full standards
 conformance. Later additions have explicit release gates in [delivery](delivery.md).
 

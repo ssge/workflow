@@ -114,7 +114,7 @@ function repairModel(processKey: string) {
 
 async function deployFixture(request: APIRequestContext) {
   const files = await Promise.all(['flow-form.bpmn', 'form-textfield.form', 'looping_decision.dmn'].map(async name => ({
-    name, content: await readFile(resolve(test.info().config.rootDir, '../../acceptance/release1', name), 'utf8'),
+    name, content: await readFile(resolve(test.info().config.rootDir, '../../acceptance/release1/p1-p4', name), 'utf8'),
   })));
   await command(request, '/v1/deployments', { files });
 }

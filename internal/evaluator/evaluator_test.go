@@ -11,7 +11,7 @@ import (
 )
 
 func TestFixtureFormsUseExactFEELValues(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("..", "..", "acceptance", "release1", "form-textfield.form"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "acceptance", "release1", "p1-p4", "form-textfield.form"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestFixtureFormsUseExactFEELValues(t *testing.T) {
 }
 
 func TestFixtureDMNUsesFirstMatch(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("..", "..", "acceptance", "release1", "looping_decision.dmn"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "acceptance", "release1", "p1-p4", "looping_decision.dmn"))
 	if err != nil {
 		t.Fatal(err)
 	}

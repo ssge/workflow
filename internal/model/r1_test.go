@@ -17,7 +17,7 @@ func release1(t *testing.T) []model.Source {
 	t.Helper()
 	var files []model.Source
 	for _, name := range []string{"flow-form.bpmn", "looping_decision.dmn", "form-textfield.form", ".process-application"} {
-		b, err := os.ReadFile(filepath.Join("..", "..", "acceptance", "release1", name))
+		b, err := os.ReadFile(filepath.Join("..", "..", "acceptance", "release1", "p1-p4", name))
 		if err != nil {
 			t.Fatal(err)
 		}

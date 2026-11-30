@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P9" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Task</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:userTask id="Activity_Approve"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Approval"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Task</bpmn:incoming><bpmn:outgoing>Flow_Task_Route</bpmn:outgoing></bpmn:userTask>
+    <bpmn:exclusiveGateway id="Route" default="Flow_Default"><bpmn:incoming>Flow_Task_Route</bpmn:incoming><bpmn:outgoing>Flow_Approve</bpmn:outgoing><bpmn:outgoing>Flow_Reject</bpmn:outgoing><bpmn:outgoing>Flow_Broad</bpmn:outgoing><bpmn:outgoing>Flow_Default</bpmn:outgoing></bpmn:exclusiveGateway>
+    <bpmn:scriptTask id="Approved"><bpmn:extensionElements><zeebe:script expression="= &quot;approved&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Approve</bpmn:incoming><bpmn:outgoing>Flow_Approve_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:scriptTask id="Rejected"><bpmn:extensionElements><zeebe:script expression="= &quot;rejected&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Reject</bpmn:incoming><bpmn:outgoing>Flow_Reject_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:scriptTask id="Review"><bpmn:extensionElements><zeebe:script expression="= &quot;review&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Broad</bpmn:incoming><bpmn:outgoing>Flow_Broad_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:scriptTask id="Default"><bpmn:extensionElements><zeebe:script expression="= &quot;default&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Default</bpmn:incoming><bpmn:outgoing>Flow_Default_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="EndApproved"><bpmn:incoming>Flow_Approve_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:endEvent id="EndRejected"><bpmn:incoming>Flow_Reject_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:endEvent id="EndReview"><bpmn:incoming>Flow_Broad_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:endEvent id="EndDefault"><bpmn:incoming>Flow_Default_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Task" sourceRef="Start" targetRef="Activity_Approve"/>
+    <bpmn:sequenceFlow id="Flow_Task_Route" sourceRef="Activity_Approve" targetRef="Route"/>
+    <bpmn:sequenceFlow id="Flow_Approve" sourceRef="Route" targetRef="Approved"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= category = "approve"</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Reject" sourceRef="Route" targetRef="Rejected"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= category = "reject"</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Broad" sourceRef="Route" targetRef="Review"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= category = string(category)</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Default" sourceRef="Route" targetRef="Default"/>
+    <bpmn:sequenceFlow id="Flow_Approve_End" sourceRef="Approved" targetRef="EndApproved"/>
+    <bpmn:sequenceFlow id="Flow_Reject_End" sourceRef="Rejected" targetRef="EndRejected"/>
+    <bpmn:sequenceFlow id="Flow_Broad_End" sourceRef="Review" targetRef="EndReview"/>
+    <bpmn:sequenceFlow id="Flow_Default_End" sourceRef="Default" targetRef="EndDefault"/>
+  </bpmn:process>
+</bpmn:definitions>

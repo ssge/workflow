@@ -228,13 +228,20 @@ func TestGeneratedProcessKeysAreUnique(t *testing.T) {
 	}
 }
 
-func TestP5P6AreRegisteredAsPortableScenarios(t *testing.T) {
+func TestGeneratedScenariosAreRegisteredAsPortable(t *testing.T) {
 	scenarios := DefaultScenarios()
 	names := map[string]Scenario{}
 	for _, scenario := range scenarios {
 		names[scenario.Name] = scenario
 	}
-	for _, name := range []string{"P5-parallel-join", "P6-pinned-version-path"} {
+	for _, name := range []string{
+		"P5-parallel-join",
+		"P6-pinned-version-path",
+		"P7-automated-path",
+		"P8-sequential-handoff",
+		"P9-approval-routing",
+		"P10-instance-isolation",
+	} {
 		scenario, ok := names[name]
 		if !ok || scenario.Run == nil {
 			t.Fatalf("%s is not registered in the built-in suite", name)
@@ -247,7 +254,7 @@ func TestP5P6AreRegisteredAsPortableScenarios(t *testing.T) {
 	}
 }
 
-func TestGeneratedP5AndP6Bundles(t *testing.T) {
+func TestGeneratedBundles(t *testing.T) {
 	processKey, err := UniqueProcessKey()
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +299,58 @@ func TestGeneratedP5AndP6Bundles(t *testing.T) {
 	}
 	compileGeneratedBundle(t, v1)
 	compileGeneratedBundle(t, v2)
+
+	automated, err := automatedPathFiles(processKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGeneratedBundle(t, processKey, automated)
+	if !strings.Contains(automated[0].Content, `target="score"`) ||
+		!strings.Contains(automated[0].Content, `resultVariable="adjusted"`) ||
+		!strings.Contains(automated[1].Content, "Decision_Route") {
+		t.Fatal("P7 bundle does not combine start mappings, a script, and a decision")
+	}
+
+	sequential, err := sequentialHandoffFiles(processKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGeneratedBundle(t, processKey, sequential)
+	if len(sequential) != 3 ||
+		!strings.Contains(sequential[0].Content, p8IntakeElement) ||
+		!strings.Contains(sequential[0].Content, p8ReviewElement) {
+		t.Fatal("P8 bundle does not contain both sequential user tasks and forms")
+	}
+
+	approval, err := approvalRoutingFiles(processKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGeneratedBundle(t, processKey, approval)
+	if len(approval) != 2 ||
+		!strings.Contains(approval[0].Content, `default="Flow_Default"`) ||
+		!strings.Contains(approval[0].Content, `category = string(category)`) {
+		t.Fatal("P9 bundle does not cover first-match, broad, and default routing")
+	}
+
+	isolation, err := instanceIsolationFiles(processKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGeneratedBundle(t, processKey, isolation)
+	if len(isolation) != 2 ||
+		!strings.Contains(isolation[1].Content, `Instance: `) {
+		t.Fatal("P10 bundle does not contain a per-instance resolved form")
+	}
+}
+
+func assertGeneratedBundle(t *testing.T, processKey string, files []File) {
+	t.Helper()
+	id, ok := generatedProcessID(files)
+	if !ok || id != processKey {
+		t.Fatalf("generated process id = %q, want %q", id, processKey)
+	}
+	compileGeneratedBundle(t, files)
 }
 
 func compileGeneratedBundle(t *testing.T, files []File) {

@@ -900,7 +900,7 @@ func startFixture(t *testing.T, h *harness, suffix, variables string) (applicati
 
 func fixtureBundle(t *testing.T) application.Command {
 	t.Helper()
-	dir := filepath.Join("..", "..", "acceptance", "release1")
+	dir := filepath.Join("..", "..", "acceptance", "release1", "p1-p4")
 	var files []model.Source
 	for _, name := range []string{"flow-form.bpmn", "looping_decision.dmn", "form-textfield.form"} {
 		content, err := os.ReadFile(filepath.Join(dir, name))

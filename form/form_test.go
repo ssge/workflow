@@ -35,7 +35,7 @@ func fixtureCompiler(source string) (Evaluator, error) {
 
 func fixture(t *testing.T) *Template {
 	t.Helper()
-	data, err := os.ReadFile("../acceptance/release1/form-textfield.form")
+	data, err := os.ReadFile("../acceptance/release1/p1-p4/form-textfield.form")
 	if err != nil {
 		t.Fatal(err)
 	}

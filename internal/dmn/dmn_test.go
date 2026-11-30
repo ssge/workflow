@@ -54,7 +54,7 @@ func numberTest(bound string, pass func(int) bool) dmn.Expression {
 
 func TestU3LoopingDecision(t *testing.T) {
 	const file = "looping_decision.dmn"
-	source, err := os.ReadFile("../../acceptance/release1/" + file)
+	source, err := os.ReadFile("../../acceptance/release1/p1-p4/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}

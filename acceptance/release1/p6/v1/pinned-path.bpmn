@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P6" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Task</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:userTask id="Activity_Work"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Work"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Task</bpmn:incoming><bpmn:outgoing>Flow_Task_Marker</bpmn:outgoing></bpmn:userTask>
+    <bpmn:scriptTask id="SetMarker"><bpmn:extensionElements><zeebe:script expression="= &quot;old&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Task_Marker</bpmn:incoming><bpmn:outgoing>Flow_Marker_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="End"><bpmn:incoming>Flow_Marker_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Task" sourceRef="Start" targetRef="Activity_Work"/>
+    <bpmn:sequenceFlow id="Flow_Task_Marker" sourceRef="Activity_Work" targetRef="SetMarker"/>
+    <bpmn:sequenceFlow id="Flow_Marker_End" sourceRef="SetMarker" targetRef="End"/>
+  </bpmn:process>
+</bpmn:definitions>

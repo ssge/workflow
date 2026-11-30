@@ -58,7 +58,7 @@ async function command(request: APIRequestContext, path: string, data: unknown):
 
 async function fixture(): Promise<Source[]> {
   return Promise.all(['flow-form.bpmn', 'form-textfield.form', 'looping_decision.dmn'].map(async name => {
-    const source = await readFile(resolve(root(), 'acceptance/release1', name), 'utf8');
+    const source = await readFile(resolve(root(), 'acceptance/release1/p1-p4', name), 'utf8');
     // The shipped fixture is unnamed. Give this test deployment a name without editing it on disk.
     return { name, content: name.endsWith('.bpmn') ? source.replace(`id="${fixtureKey}"`, `id="${fixtureKey}" name="${fixtureName}"`) : source };
   }));

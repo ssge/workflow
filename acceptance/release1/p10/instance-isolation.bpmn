@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P10" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Task</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:userTask id="Activity_Capture"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Isolation"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Task</bpmn:incoming><bpmn:outgoing>Flow_Task_Result</bpmn:outgoing></bpmn:userTask>
+    <bpmn:scriptTask id="Result"><bpmn:extensionElements><zeebe:script expression="= seed + &quot;-&quot; + payload" resultVariable="result"/></bpmn:extensionElements><bpmn:incoming>Flow_Task_Result</bpmn:incoming><bpmn:outgoing>Flow_Result_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="End"><bpmn:incoming>Flow_Result_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Task" sourceRef="Start" targetRef="Activity_Capture"/>
+    <bpmn:sequenceFlow id="Flow_Task_Result" sourceRef="Activity_Capture" targetRef="Result"/>
+    <bpmn:sequenceFlow id="Flow_Result_End" sourceRef="Result" targetRef="End"/>
+  </bpmn:process>
+</bpmn:definitions>

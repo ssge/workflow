@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P5" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Fork</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:parallelGateway id="Fork"><bpmn:incoming>Flow_Start_Fork</bpmn:incoming><bpmn:outgoing>Flow_Fork_Left</bpmn:outgoing><bpmn:outgoing>Flow_Fork_Right</bpmn:outgoing></bpmn:parallelGateway>
+    <bpmn:userTask id="Activity_Left"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Left"/></bpmn:extensionElements><bpmn:incoming>Flow_Fork_Left</bpmn:incoming><bpmn:outgoing>Flow_Left_Join</bpmn:outgoing></bpmn:userTask>
+    <bpmn:userTask id="Activity_Right"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Right"/></bpmn:extensionElements><bpmn:incoming>Flow_Fork_Right</bpmn:incoming><bpmn:outgoing>Flow_Right_Join</bpmn:outgoing></bpmn:userTask>
+    <bpmn:parallelGateway id="Join"><bpmn:incoming>Flow_Left_Join</bpmn:incoming><bpmn:incoming>Flow_Right_Join</bpmn:incoming><bpmn:outgoing>Flow_Join_Increment</bpmn:outgoing></bpmn:parallelGateway>
+    <bpmn:scriptTask id="IncrementJoined"><bpmn:extensionElements><zeebe:script expression="= joined + 1" resultVariable="joined"/></bpmn:extensionElements><bpmn:incoming>Flow_Join_Increment</bpmn:incoming><bpmn:outgoing>Flow_Increment_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="End"><bpmn:incoming>Flow_Increment_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Fork" sourceRef="Start" targetRef="Fork"/>
+    <bpmn:sequenceFlow id="Flow_Fork_Left" sourceRef="Fork" targetRef="Activity_Left"/>
+    <bpmn:sequenceFlow id="Flow_Fork_Right" sourceRef="Fork" targetRef="Activity_Right"/>
+    <bpmn:sequenceFlow id="Flow_Left_Join" sourceRef="Activity_Left" targetRef="Join"/>
+    <bpmn:sequenceFlow id="Flow_Right_Join" sourceRef="Activity_Right" targetRef="Join"/>
+    <bpmn:sequenceFlow id="Flow_Join_Increment" sourceRef="Join" targetRef="IncrementJoined"/>
+    <bpmn:sequenceFlow id="Flow_Increment_End" sourceRef="IncrementJoined" targetRef="End"/>
+  </bpmn:process>
+</bpmn:definitions>

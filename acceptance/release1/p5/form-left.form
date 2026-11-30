@@ -1,0 +1,1 @@
+{"components":[{"label":"Left","type":"textfield","layout":{"row":"Row_Input","columns":null},"id":"Field_left","key":"left"}],"type":"default","id":"Form_Left","executionPlatform":"Camunda Cloud","executionPlatformVersion":"8.9.0","exporter":{"name":"Camunda Modeler","version":"5.49.0"},"schemaVersion":19}

@@ -1,0 +1,1 @@
+{"components":[{"label":"Request","type":"textfield","layout":{"row":"Row_Input","columns":null},"id":"Field_request","key":"request"}],"type":"default","id":"Form_Intake","executionPlatform":"Camunda Cloud","executionPlatformVersion":"8.9.0","exporter":{"name":"Camunda Modeler","version":"5.49.0"},"schemaVersion":19}

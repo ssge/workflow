@@ -112,7 +112,7 @@ Report last observed state, handles and timeout on failure.
 Run `make e2e` from the repository root for the complete native matrix.
 It creates a disposable PostgreSQL cluster and temporary SQLite files, runs
 both schema gates and the Go suite (including the N/S integration cases and
-the L3 broker contracts) with race detection, and exercises P1-P6 over HTTP and
+the L3 broker contracts) with race detection, and exercises P1-P10 over HTTP and
 AMQP command admission on **both** stores. The e2e test starts the actual
 workflow server and runners on OS-assigned loopback ports and shuts them down
 after the run. The AMQP cases need a real AMQP 0-9-1 broker: an existing one
@@ -133,13 +133,14 @@ scenarios. To produce a native/Camunda comparison report for configured endpoint
 go run ./cmd/acceptance-release1
 ```
 
-The built-in portable suite exercises P1-P6: fixture P1-P4 (both immediate-exit
+The built-in portable suite exercises P1-P10: fixture P1-P4 (both immediate-exit
 fields, stop-vs-loop, the maximum loop count, and the interrupting timer), plus
-generated parallel-join P5 and pinned-version P6 bundles. P5/P6 generate unique
-process keys at run time, use only the public `Driver` methods, and do not call
-native-only clock, pump or failpoint controls. Native S/N race suites can be
-registered through the same `Scenario` interface when their runtime gates are
-available.
+generated parallel-join P5, pinned-version P6, automated-path P7, sequential
+handoff P8, approval-routing P9 and instance-isolation P10 bundles. P5-P10
+generate unique process keys at run time, use only the public `Driver` methods,
+and do not call native-only clock, pump or failpoint controls. Native S/N race
+suites can be registered through the same `Scenario` interface when their
+runtime gates are available.
 
 Set `WORKFLOW_NATIVE_URL` to the native service's HTTP base URL and
 `CAMUNDA8_REST_URL` to the Camunda 8 public REST API base URL (for example,
@@ -184,7 +185,7 @@ endpoints.
 
 ### Portable scenarios: what a user can observe
 
-For P1-P4 deploy the [release1 directory](../acceptance/release1/) as supplied.
+For P1-P4 deploy the [P1-P4 fixture](../acceptance/release1/p1-p4/) as supplied.
 Use `{input:"hello"}` on start. Bind every task handle from the latest query,
 not from a BPMN element ID. Wait for each **new** task handle after a loop;
 this avoids mistaking a lagging query result for another activation.
@@ -197,6 +198,10 @@ this avoids mistaking a lagging query result for another activation.
 | P4 - interrupting timer | Start with `command="continue",text_command=""` in addition to `input`. Leave first task alone until its deadline. After replacement task appears, attempt submission on the old handle and terminate via the new one. | Without any first submission, count becomes 1 and a distinct task opens. Old handle cannot advance; new task completes instance at 2. Native timer tests below also cover absent input keys. |
 | P5 - parallel join | Generated bundle: start -> AND split -> one form task per branch (`left`, `right`, disjoint input keys) -> AND join -> increment `joined` -> end. Initialize `joined=0`. Complete in either order in fresh instances. | Both tasks open before either completes. After one, instance still running, sibling open and `joined=0`; after both, completed, both field writes retained, `joined=1`. |
 | P6 - old process path drains | Deploy a task-wait process v1 whose post-task script writes marker `"old"`; start A and park. Deploy same key v2 writing `"new"`; start B and park. Complete both. | A has original definition and `"old"`; B has new definition and `"new"`. Same form/decision sources for this **portable** check. N5 separately exercises native bundle pinning. |
+| P7 - automated path | Generated bundle: ordered start mappings -> script -> DMN decision -> exclusive route -> path-specific marker -> end. Start fresh instances with amounts 1 and 8. | Both instances complete without task submissions. Mapping, script and route results are retained; amounts select `low` and `high` respectively. No task opens. |
+| P8 - sequential handoff | Generated bundle: intake form -> review form with a second key -> summary script -> end. Submit only the intake key, then only the review key while start variables also exist. | The second task has a distinct handle and correct form. Both submitted fields and omitted start variables survive; the summary is exact and no task remains open. |
+| P9 - approval route matrix | One select task feeds approve, reject, broad catch and default routes. Use `approve`, `reject`, `review`, then an omitted field in fresh instances. | XML order selects `approved` for approve, `rejected` for reject, `review` through the broad condition, and `default` only when no condition matches. |
+| P10 - instance isolation | Start three instances of one form/script definition with distinct seeds. Read all forms, then complete the task handles in reverse start order. | Every task ID is distinct. Resolved-capable drivers show the matching seed per instance; final payload-derived results never cross instance boundaries. |
 
 ### Component, storage and native gates
 

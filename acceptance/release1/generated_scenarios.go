@@ -2,7 +2,6 @@ package release1
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -210,83 +209,19 @@ func (e *fixtureExecution) taskForElement(ctx context.Context, instance Instance
 }
 
 func parallelJoinFiles(processKey string) ([]File, error) {
-	leftForm, err := textFieldForm("Form_Left", "left", "Left")
-	if err != nil {
-		return nil, err
-	}
-	rightForm, err := textFieldForm("Form_Right", "right", "Right")
-	if err != nil {
-		return nil, err
-	}
-	model := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P5" targetNamespace="http://bpmn.io/schema/bpmn">
-  <bpmn:process id="%s" isExecutable="true">
-    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Fork</bpmn:outgoing></bpmn:startEvent>
-    <bpmn:parallelGateway id="Fork"><bpmn:incoming>Flow_Start_Fork</bpmn:incoming><bpmn:outgoing>Flow_Fork_Left</bpmn:outgoing><bpmn:outgoing>Flow_Fork_Right</bpmn:outgoing></bpmn:parallelGateway>
-    <bpmn:userTask id="%s"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Left"/></bpmn:extensionElements><bpmn:incoming>Flow_Fork_Left</bpmn:incoming><bpmn:outgoing>Flow_Left_Join</bpmn:outgoing></bpmn:userTask>
-    <bpmn:userTask id="%s"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Right"/></bpmn:extensionElements><bpmn:incoming>Flow_Fork_Right</bpmn:incoming><bpmn:outgoing>Flow_Right_Join</bpmn:outgoing></bpmn:userTask>
-    <bpmn:parallelGateway id="Join"><bpmn:incoming>Flow_Left_Join</bpmn:incoming><bpmn:incoming>Flow_Right_Join</bpmn:incoming><bpmn:outgoing>Flow_Join_Increment</bpmn:outgoing></bpmn:parallelGateway>
-    <bpmn:scriptTask id="IncrementJoined"><bpmn:extensionElements><zeebe:script expression="= joined + 1" resultVariable="joined"/></bpmn:extensionElements><bpmn:incoming>Flow_Join_Increment</bpmn:incoming><bpmn:outgoing>Flow_Increment_End</bpmn:outgoing></bpmn:scriptTask>
-    <bpmn:endEvent id="End"><bpmn:incoming>Flow_Increment_End</bpmn:incoming></bpmn:endEvent>
-    <bpmn:sequenceFlow id="Flow_Start_Fork" sourceRef="Start" targetRef="Fork"/>
-    <bpmn:sequenceFlow id="Flow_Fork_Left" sourceRef="Fork" targetRef="%s"/>
-    <bpmn:sequenceFlow id="Flow_Fork_Right" sourceRef="Fork" targetRef="%s"/>
-    <bpmn:sequenceFlow id="Flow_Left_Join" sourceRef="%s" targetRef="Join"/>
-    <bpmn:sequenceFlow id="Flow_Right_Join" sourceRef="%s" targetRef="Join"/>
-    <bpmn:sequenceFlow id="Flow_Join_Increment" sourceRef="Join" targetRef="IncrementJoined"/>
-    <bpmn:sequenceFlow id="Flow_Increment_End" sourceRef="IncrementJoined" targetRef="End"/>
-  </bpmn:process>
-</bpmn:definitions>`, processKey, p5LeftElement, p5RightElement, p5LeftElement, p5RightElement, p5LeftElement, p5RightElement)
-	return []File{
-		{Name: "parallel-join.bpmn", Content: model},
-		{Name: "form-left.form", Content: leftForm},
-		{Name: "form-right.form", Content: rightForm},
-	}, nil
+	return fixtureFilesFrom("p5", processKey)
 }
 
 func pinnedVersionFiles(processKey string) ([]File, []File, error) {
-	form, err := textFieldForm("Form_Work", "proceed", "Continue")
+	v1, err := fixtureFilesFrom("p6/v1", processKey)
 	if err != nil {
 		return nil, nil, err
 	}
-	build := func(marker string) []File {
-		model := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P6" targetNamespace="http://bpmn.io/schema/bpmn">
-  <bpmn:process id="%s" isExecutable="true">
-    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Task</bpmn:outgoing></bpmn:startEvent>
-    <bpmn:userTask id="%s"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Work"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Task</bpmn:incoming><bpmn:outgoing>Flow_Task_Marker</bpmn:outgoing></bpmn:userTask>
-    <bpmn:scriptTask id="SetMarker"><bpmn:extensionElements><zeebe:script expression="= &quot;%s&quot;" resultVariable="marker"/></bpmn:extensionElements><bpmn:incoming>Flow_Task_Marker</bpmn:incoming><bpmn:outgoing>Flow_Marker_End</bpmn:outgoing></bpmn:scriptTask>
-    <bpmn:endEvent id="End"><bpmn:incoming>Flow_Marker_End</bpmn:incoming></bpmn:endEvent>
-    <bpmn:sequenceFlow id="Flow_Start_Task" sourceRef="Start" targetRef="%s"/>
-    <bpmn:sequenceFlow id="Flow_Task_Marker" sourceRef="%s" targetRef="SetMarker"/>
-    <bpmn:sequenceFlow id="Flow_Marker_End" sourceRef="SetMarker" targetRef="End"/>
-  </bpmn:process>
-</bpmn:definitions>`, processKey, p6TaskElement, marker, p6TaskElement, p6TaskElement)
-		return []File{
-			{Name: "pinned-path.bpmn", Content: model},
-			{Name: "form-work.form", Content: form},
-		}
-	}
-	return build("old"), build("new"), nil
-}
-
-func textFieldForm(formID, key, label string) (string, error) {
-	form := map[string]any{
-		"components": []map[string]any{{
-			"label": label, "type": "textfield",
-			"layout": map[string]any{"row": "Row_Input", "columns": nil},
-			"id":     "Field_" + key, "key": key,
-		}},
-		"type": "default", "id": formID,
-		"executionPlatform": "Camunda Cloud", "executionPlatformVersion": "8.9.0",
-		"exporter":      map[string]string{"name": "Camunda Modeler", "version": "5.49.0"},
-		"schemaVersion": 19,
-	}
-	encoded, err := json.Marshal(form)
+	v2, err := fixtureFilesFrom("p6/v2", processKey)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	return string(encoded), nil
+	return v1, v2, nil
 }
 
 func generatedProcessID(files []File) (string, bool) {

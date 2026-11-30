@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P8" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Intake</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:userTask id="Activity_Intake"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Intake"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Intake</bpmn:incoming><bpmn:outgoing>Flow_Intake_Review</bpmn:outgoing></bpmn:userTask>
+    <bpmn:userTask id="Activity_Review"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Review"/></bpmn:extensionElements><bpmn:incoming>Flow_Intake_Review</bpmn:incoming><bpmn:outgoing>Flow_Review_Summary</bpmn:outgoing></bpmn:userTask>
+    <bpmn:scriptTask id="Summarize"><bpmn:extensionElements><zeebe:script expression="= request + &quot;-&quot; + approval + &quot;-&quot; + amount + &quot;-&quot; + retained" resultVariable="summary"/></bpmn:extensionElements><bpmn:incoming>Flow_Review_Summary</bpmn:incoming><bpmn:outgoing>Flow_Summary_End</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="End"><bpmn:incoming>Flow_Summary_End</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Intake" sourceRef="Start" targetRef="Activity_Intake"/>
+    <bpmn:sequenceFlow id="Flow_Intake_Review" sourceRef="Activity_Intake" targetRef="Activity_Review"/>
+    <bpmn:sequenceFlow id="Flow_Review_Summary" sourceRef="Activity_Review" targetRef="Summarize"/>
+    <bpmn:sequenceFlow id="Flow_Summary_End" sourceRef="Summarize" targetRef="End"/>
+  </bpmn:process>
+</bpmn:definitions>

@@ -20,8 +20,56 @@ type File struct {
 	Content string `json:"content"`
 }
 
+type ScenarioBundle struct {
+	Name       string
+	ProcessKey string
+	Files      []File
+}
+
 func FixtureFiles() ([]File, error) {
 	return fixtureFilesFrom("p1-p4", "")
+}
+
+func ScenarioBundles(prefix string) ([]ScenarioBundle, error) {
+	type specification struct {
+		name      string
+		directory string
+		keySuffix string
+	}
+	specifications := []specification{
+		{name: "P1-P4", directory: "p1-p4", keySuffix: "_P1P4"},
+		{name: "P5", directory: "p5", keySuffix: "_P5"},
+		{name: "P6-v1", directory: "p6/v1", keySuffix: "_P6"},
+		{name: "P6-v2", directory: "p6/v2", keySuffix: "_P6"},
+		{name: "P7", directory: "p7", keySuffix: "_P7"},
+		{name: "P8", directory: "p8", keySuffix: "_P8"},
+		{name: "P9", directory: "p9", keySuffix: "_P9"},
+		{name: "P10", directory: "p10", keySuffix: "_P10"},
+	}
+	bundles := make([]ScenarioBundle, 0, len(specifications))
+	for _, spec := range specifications {
+		processKey := prefix + spec.keySuffix
+		files, err := fixtureFilesFrom(spec.directory, processKey)
+		if err != nil {
+			return nil, err
+		}
+		if spec.directory == "p1-p4" {
+			for i := range files {
+				files[i].Content = strings.ReplaceAll(
+					files[i].Content,
+					"Process_Collect_from_Form",
+					processKey,
+				)
+			}
+		}
+		if _, ok := generatedProcessID(files); !ok {
+			return nil, fmt.Errorf("%s bundle has no process definition", spec.name)
+		}
+		bundles = append(bundles, ScenarioBundle{
+			Name: spec.name, ProcessKey: processKey, Files: files,
+		})
+	}
+	return bundles, nil
 }
 
 func fixtureFilesFrom(directory, processKey string) ([]File, error) {

@@ -124,6 +124,41 @@ check make the command fail.
 See [prerequisites](../README.md). `make test` does not start
 the live e2e suite.
 
+For a repeatable concurrent load run, `make soak` starts a clean file-backed
+native SQLite deployment and runs the P1-P10 acceptance definitions in
+randomized batches. Each worker receives different process keys and deploys its
+own complete bundle set before starting instances. The defaults are four
+workers and one minute; override them with `SOAK_WORKERS`, `SOAK_MINUTES` and
+`SOAK_SEED`:
+
+```sh
+make soak SOAK_WORKERS=8 SOAK_MINUTES=10 SOAK_SEED=424242
+```
+
+The master and worker seeds are logged. Each attempted and successful
+deployment, start, task query, submission and completion is logged. The first
+worker error cancels every worker; a failing run reports the original error
+after all workers and the server have stopped. A zero master seed chooses and
+logs a cryptographically random seed.
+
+See [Native soak testing](soak-testing.md) for parameters, topology, replay,
+logging, cleanup, and failure semantics.
+
+For a multi-machine load run, start the native server separately with `make run`
+and launch `make soak-client` on each client host:
+
+```sh
+make soak-client SOAK_URL=http://server.example:8080 \
+  SOAK_CLIENT_ID=load-host-1 SOAK_WORKERS=8 SOAK_MINUTES=10
+```
+
+Each client ID must be unique across machines. It is hashed into that client's
+process-key namespace so clients sharing a server do not redeploy over each
+other's definitions. Client machines do not start or stop the server. The same
+`SOAK_SEED`, worker count and action logging apply. A failure cancels and waits
+for that machine's workers, then makes that client's command fail; it does not
+attempt to coordinate or stop clients on other machines.
+
 ### Camunda reference comparison
 
 The independent Go C3 runner in `acceptance/release1` uses the same portable

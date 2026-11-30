@@ -228,6 +228,45 @@ func TestGeneratedProcessKeysAreUnique(t *testing.T) {
 	}
 }
 
+func TestScenarioBundlesAreIsolatedPerWorker(t *testing.T) {
+	first, err := ScenarioBundles("Soak_first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := ScenarioBundles("Soak_second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 8 || len(second) != 8 {
+		t.Fatalf("bundle counts = %d and %d, want 8", len(first), len(second))
+	}
+	firstKeys := map[string]bool{}
+	for i, bundle := range first {
+		if strings.HasPrefix(bundle.Name, "P6") {
+			continue
+		}
+		for _, other := range second {
+			if bundle.ProcessKey == other.ProcessKey {
+				t.Fatalf("workers shared process key %q for %s and %s", bundle.ProcessKey, bundle.Name, other.Name)
+			}
+		}
+		id, ok := generatedProcessID(bundle.Files)
+		if !ok || id != bundle.ProcessKey {
+			t.Fatalf("bundle %d %s process key = %q, want %q", i, bundle.Name, id, bundle.ProcessKey)
+		}
+		compileGeneratedBundle(t, bundle.Files)
+		firstKeys[bundle.ProcessKey] = true
+	}
+	if first[2].ProcessKey != first[3].ProcessKey {
+		t.Fatalf("P6 versions have different process keys: %q and %q", first[2].ProcessKey, first[3].ProcessKey)
+	}
+	if len(firstKeys) != 6 {
+		t.Fatalf("expected six distinct process definitions plus P6 pair, got %d", len(firstKeys))
+	}
+	compileGeneratedBundle(t, first[2].Files)
+	compileGeneratedBundle(t, first[3].Files)
+}
+
 func TestGeneratedScenariosAreRegisteredAsPortable(t *testing.T) {
 	scenarios := DefaultScenarios()
 	names := map[string]Scenario{}

@@ -53,6 +53,7 @@ server embeds the bundle and does not need Node.js at runtime.
 | [Executable model profile](docs/model-profile.md) | Which BPMN, DMN, form and FEEL constructs must the importer accept, and how do they execute? |
 | [Interfaces and UI](docs/interfaces.md) | What does a caller send or receive? What does an operator or task participant see? |
 | [Delivery and verification](docs/delivery.md) | Which epic comes next? What can be built independently, and what observable result proves it works? |
+| [Native soak testing](docs/soak-testing.md) | How do I run repeatable local or multi-machine load tests with P1-P10? |
 
 See the [Release 1 application](acceptance/release1/) for a worked model and
 [AGENTS.md](AGENTS.md) for guidance on implementing and verifying one work package.

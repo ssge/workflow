@@ -231,3 +231,42 @@ test('inbox workflow names, sort and exact filters', async ({ page, request }) =
   await expect(taskLink(datedID)).toHaveCount(0);
   await expect(taskLink(undatedID)).toBeVisible();
 });
+
+test('instances list shows start and completion times with a UTC switch', async ({ page, request }) => {
+  await command(request, '/v1/deployments', { files: await fixture() });
+  const start = () => command(request, '/v1/instances', { processKey: fixtureKey, variables: { input: 'hello' } });
+  const completedId = (await start()).instanceId!;
+  const taskId = await taskAt(request, completedId, fixtureTask);
+  await command(request, `/v1/tasks/${encodeURIComponent(taskId)}/complete`, { fields: { text_command: 'terminate' } });
+  type Times = { status: string; createdAt: string; endedAt: string | null };
+  await expect.poll(async () => (await get<Times>(request, instancePath(completedId))).status).toBe('COMPLETED');
+  const completed = await get<Times>(request, instancePath(completedId));
+
+  const runningId = (await start()).instanceId!;
+  const running = await get<Times>(request, instancePath(runningId));
+  await page.goto(`/ui/instances?processKey=${fixtureKey}`);
+  await expect(page.getByRole('columnheader', { name: 'Started', exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Completed', exact: true })).toBeVisible();
+  const row = (id: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name: id, exact: true }) });
+  const completedRow = row(completedId);
+  const runningRow = row(runningId);
+  await expect(page.getByText('Times shown in America/New_York', { exact: true })).toBeVisible();
+  for (const [instance, times] of [[completedRow, [completed.createdAt, completed.endedAt!]], [runningRow, [running.createdAt]]] as const) {
+    await expect(instance.locator('time')).toHaveCount(times.length);
+    for (const [index, time] of times.entries()) {
+      const timestamp = instance.locator('time').nth(index);
+      await expect(timestamp).toHaveAttribute('datetime', time);
+      await expect(timestamp).not.toHaveText(time);
+    }
+  }
+  await expect(runningRow.getByRole('cell', { name: '—', exact: true })).toBeVisible();
+
+  const utc = page.getByRole('switch', { name: 'Show exact UTC' });
+  await utc.click();
+  await expect(page.getByText('Times shown in UTC', { exact: true })).toBeVisible();
+  await expect(completedRow.locator('time')).toHaveText([completed.createdAt, completed.endedAt!]);
+  await expect(runningRow.locator('time')).toHaveText(running.createdAt);
+  await utc.click();
+  await expect(page.getByText('Times shown in America/New_York', { exact: true })).toBeVisible();
+  await expect(completedRow.locator('time').first()).not.toHaveText(completed.createdAt);
+});

@@ -121,7 +121,7 @@ through `WORKFLOW_RABBITMQ_START_SCRIPT`/`WORKFLOW_RABBITMQ_STOP_SCRIPT`. Each
 test declares and deletes its own uniquely named queues. No other external
 URLs, DSNs, or isolation flags are needed. Missing prerequisites or a failed
 check make the command fail.
-See [prerequisites](../README.md). Ordinary `go test ./...` does not start
+See [prerequisites](../README.md). `make test` does not start
 the live e2e suite.
 
 ### Camunda reference comparison
@@ -254,16 +254,14 @@ tests remain regression gates. Read the matching release section in
 | 6B - task analytics | 6A -> task group report and filterable UI. | **L12:** one completed task after 10s and one timeout after 60s, same group -> opened 2, completed 1, timedOut 1, p95 60,000ms. Pre-coverage input rejected; replay and fresh projection agree through the same offset. |
 
 **Running the L2 (2B) gate.** `TestL2Clients` and `TestL2ClientDependencies`
-in `cmd/workflow` run under `go test`; with `WORKFLOW_TEST_POSTGRES_DSN` set
+in `cmd/workflow` run under `make test`; with `WORKFLOW_TEST_POSTGRES_DSN` set
 they cover both backends. The browser case `TestL2UIE2E` needs the `e2e` tag,
-`ui/node_modules` (`npm ci` in `ui/`, done by `make e2e`) and Playwright's
-Chromium:
+the built UI and Playwright's Chromium (see [prerequisites](../README.md)):
 
 ```sh
+make ui
 go test -tags=e2e -race -count=1 -v -run TestL2UIE2E ./cmd/workflow
 ```
-
-After changing UI sources run `make ui` so the embedded `ui/dist` matches.
 
 **First implementation handoff:** A1, A2 and the portable driver interface
 can start without an engine. The first runnable demonstration is A6: stop

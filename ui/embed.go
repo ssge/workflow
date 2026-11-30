@@ -1,5 +1,5 @@
 // Package ui embeds the built operator and task UI (ui/dist) and serves it
-// under /ui/. Rebuild dist with `make ui` after changing the sources.
+// under /ui/. Generate the bundle with `make ui` before compiling directly with Go.
 package ui
 
 import (

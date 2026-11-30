@@ -169,7 +169,7 @@ check to `Correlate`.
 From the repository root:
 
 ```sh
-go test ./...
+make test
 WORKFLOW_TEST_POSTGRES_DSN='host=… dbname=… user=…' go test -run TestRuntimeStore ./db
 python3 db/test_schema.py sqlite
 python3 db/test_schema.py postgres

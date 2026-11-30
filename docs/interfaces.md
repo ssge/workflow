@@ -168,7 +168,8 @@ Any / Past due / Due today / No deadline, instance and element filters in a
 Filters dialog, separate open-by-task-ID), task form, definitions catalog,
 version history (running count and a BPMN eye per row, Start instance as a
 dialog with optional variables), definition BPMN viewer, deploy bundle (add,
-replace in place and remove files), instance browser, instance overview,
+replace in place and remove files), instance browser (Started from `createdAt`,
+Completed from `endedAt`, shown as a dash until completion), instance overview,
 transition history, instance BPMN with active positions, variable edit and
 stale-edit comparison, retry confirmation dialog, send message and receipts.
 Diagrams use the lazily loaded read-only `bpmn-js` navigated viewer of the

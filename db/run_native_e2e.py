@@ -1,5 +1,7 @@
 """Run the native e2e matrix without using any configured service or database.
 
+Invoke via `make e2e` to build the UI bundle before running the Go tests.
+
 The AMQP cases need a real AMQP 0-9-1 broker. Use WORKFLOW_TEST_AMQP_URL when it
 is set; otherwise start a disposable broker with WORKFLOW_RABBITMQ_START_SCRIPT
 (arguments: data directory and port; the last line of its output is the AMQP
@@ -53,23 +55,7 @@ def amqp_broker(directory):
         subprocess.run([stop, data], check=False)
 
 
-UI_DIR = ROOT.parent / "ui"
-
-
-def ui_dependencies():
-    """Install the browser-test dependencies the UI e2e case drives with npx."""
-    if (UI_DIR / "node_modules" / "@playwright" / "test" / "package.json").exists():
-        return
-    print("Installing UI test dependencies (npm ci in ui/).", flush=True)
-    try:
-        subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=UI_DIR, check=True)
-    except FileNotFoundError:
-        raise SystemExit("The UI e2e case needs Node.js and npm on PATH. Then install "
-                         "Chromium once with `cd ui && npx playwright install --with-deps chromium`.")
-
-
 def main():
-    ui_dependencies()
     with TemporaryDirectory(prefix="workflow-e2e-") as temp:
         directory = Path(temp)
         with amqp_broker(directory) as broker_url:

@@ -13,9 +13,8 @@ server on random loopback ports, plus the Go tests and schema checks, on
 disposable local databases. No running workflow server, database URL, or
 Camunda installation is needed. Prerequisites: Make, Python 3, Go with CGO and
 a C compiler, local PostgreSQL server and client tools (`pg_config`, `initdb`,
-`pg_ctl`, `psql`), an AMQP 0-9-1 broker such as RabbitMQ, and Node.js 20+
-with npm for the browser UI tests. `make e2e` runs `npm ci` in `ui/` when
-`ui/node_modules` is missing; install Playwright's Chromium once with
+`pg_ctl`, `psql`), an AMQP 0-9-1 broker such as RabbitMQ, and Node.js 22.22+
+with npm. Set up the browser tests once with `make ui`, then install Chromium with
 `cd ui && npx playwright install --with-deps chromium` (or without
 `--with-deps` if the system libraries are already present). Run as a non-root
 user so `initdb` can start. The timer scenario waits one real minute.
@@ -29,17 +28,23 @@ Provide the broker in one of two ways:
   temporary directory and a free loopback port and uses the last line of its
   output as the AMQP URL, then calls `STOP DATA_DIR` afterwards.
 
-Without either, `make e2e` fails before running any test. `go test ./...`
+Without either, `make e2e` fails before running any test. `make test`
 runs the L3 broker contracts only when `WORKFLOW_TEST_AMQP_URL` is set.
 
 **Clients.** `WORKFLOW_DATABASE_DRIVER=sqlite
-WORKFLOW_DATABASE_CONNECTION=workflow.db go run ./cmd/workflow` serves the API
+WORKFLOW_DATABASE_CONNECTION=workflow.db make run` serves the API
 under `/v1` and the embedded operator UI and task inbox at
 `http://localhost:8080/ui/` (`WORKFLOW_HTTP_ADDRESS` changes the address).
 `go run ./cmd/workflowctl --help` lists the CLI verbs, and
 `go run ./cmd/workflow-mcp` is an MCP server on stdio. Both clients take
-`--url` or `WORKFLOW_URL` and talk only to the public HTTP API. The UI sources
-live in `ui/`; `make ui` rebuilds the committed `ui/dist` bundle.
+`--url` or `WORKFLOW_URL` and talk only to the public HTTP API.
+
+**Build from source.** `make build` writes binaries to `bin/`. It shares a
+frontend build step with `make run`, `make test`, and `make e2e`: install the
+locked npm dependencies as needed and generate the ignored `ui/dist` bundle
+if it is missing or out of date. Run `make ui` before using raw Go commands
+that compile the `workflow` server, including `go test ./...`. The built
+server embeds the bundle and does not need Node.js at runtime.
 
 | Read | Use it to answer |
 | --- | --- |

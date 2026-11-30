@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { listInstances, type InstanceFilter } from '@/lib/api';
+import { Time, ZoneHint } from '@/lib/time';
 import { ErrorNote, Heading, Hint, Ident, Loading, Pager, Screen, stackedTable, StatusBadge } from '@/components/app/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,6 +62,7 @@ export function InstancesPage() {
         </div>
         <Button type="submit">Apply</Button>
       </form>
+      <ZoneHint exactToggle />
       <Results key={`${params.toString()}#${nonce}`} filter={applied} from={params.toString()} />
       <Hint>RUNNING includes parked waits. Exact matches only; no totals.</Hint>
     </Screen>
@@ -87,7 +89,14 @@ function Results({ filter, from }: { filter: Filter; from: string }) {
       {items.length > 0 && (
         <Table className={stackedTable} aria-busy={instances.isFetching}>
           <TableHeader>
-            <TableRow><TableHead>Instance</TableHead><TableHead>Pin</TableHead><TableHead>Status</TableHead><TableHead>Revision</TableHead></TableRow>
+            <TableRow>
+              <TableHead>Instance</TableHead>
+              <TableHead>Pin</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Revision</TableHead>
+              <TableHead>Started</TableHead>
+              <TableHead>Completed</TableHead>
+            </TableRow>
           </TableHeader>
           <TableBody>
             {items.map(instance => (
@@ -100,6 +109,8 @@ function Results({ filter, from }: { filter: Filter; from: string }) {
                 <TableCell data-label="Pin">v{instance.version} <span className="text-xs text-muted-foreground">{instance.processKey}</span></TableCell>
                 <TableCell data-label="Status"><StatusBadge status={instance.status} /></TableCell>
                 <TableCell data-label="Revision">r{instance.revision}</TableCell>
+                <TableCell data-label="Started"><Time value={instance.createdAt} withSeconds /></TableCell>
+                <TableCell data-label="Completed"><Time value={instance.endedAt} withSeconds /></TableCell>
               </TableRow>
             ))}
           </TableBody>

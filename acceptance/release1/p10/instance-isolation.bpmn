@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P10" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_P10" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
     <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Task</bpmn:outgoing></bpmn:startEvent>
     <bpmn:userTask id="Activity_Capture"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Isolation"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Task</bpmn:incoming><bpmn:outgoing>Flow_Task_Result</bpmn:outgoing></bpmn:userTask>
@@ -9,4 +9,15 @@
     <bpmn:sequenceFlow id="Flow_Task_Result" sourceRef="Activity_Capture" targetRef="Result"/>
     <bpmn:sequenceFlow id="Flow_Result_End" sourceRef="Result" targetRef="End"/>
   </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_P10">
+    <bpmndi:BPMNPlane id="BPMNPlane_P10" bpmnElement="__PROCESS_KEY__">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="100" y="100" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_Capture_di" bpmnElement="Activity_Capture"><dc:Bounds x="220" y="78" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Result_di" bpmnElement="Result"><dc:Bounds x="410" y="78" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_di" bpmnElement="End"><dc:Bounds x="600" y="100" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_Task_di" bpmnElement="Flow_Start_Task"><di:waypoint x="136" y="118"/><di:waypoint x="220" y="118"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Result_di" bpmnElement="Flow_Task_Result"><di:waypoint x="320" y="118"/><di:waypoint x="410" y="118"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Result_End_di" bpmnElement="Flow_Result_End"><di:waypoint x="510" y="118"/><di:waypoint x="600" y="118"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </bpmn:definitions>

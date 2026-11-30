@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P7" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_P7" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
     <bpmn:startEvent id="Start"><bpmn:extensionElements><zeebe:ioMapping><zeebe:output source="= amount" target="base"/><zeebe:output source="= base + 1" target="score"/></zeebe:ioMapping></bpmn:extensionElements><bpmn:outgoing>Flow_Start_Adjust</bpmn:outgoing></bpmn:startEvent>
     <bpmn:scriptTask id="Adjust"><bpmn:extensionElements><zeebe:script expression="= score + 1" resultVariable="adjusted"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Adjust</bpmn:incoming><bpmn:outgoing>Flow_Adjust_Decide</bpmn:outgoing></bpmn:scriptTask>
@@ -17,4 +17,23 @@
     <bpmn:sequenceFlow id="Flow_Low_End" sourceRef="MarkLow" targetRef="EndLow"/>
     <bpmn:sequenceFlow id="Flow_High_End" sourceRef="MarkHigh" targetRef="EndHigh"/>
   </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_P7">
+    <bpmndi:BPMNPlane id="BPMNPlane_P7" bpmnElement="__PROCESS_KEY__">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="100" y="190" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Adjust_di" bpmnElement="Adjust"><dc:Bounds x="220" y="168" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Decide_di" bpmnElement="Decide"><dc:Bounds x="410" y="168" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Route_di" bpmnElement="Route"><dc:Bounds x="600" y="183" width="50" height="50"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="MarkLow_di" bpmnElement="MarkLow"><dc:Bounds x="740" y="80" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="MarkHigh_di" bpmnElement="MarkHigh"><dc:Bounds x="740" y="280" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndLow_di" bpmnElement="EndLow"><dc:Bounds x="930" y="102" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndHigh_di" bpmnElement="EndHigh"><dc:Bounds x="930" y="302" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_Adjust_di" bpmnElement="Flow_Start_Adjust"><di:waypoint x="136" y="208"/><di:waypoint x="220" y="208"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Adjust_Decide_di" bpmnElement="Flow_Adjust_Decide"><di:waypoint x="320" y="208"/><di:waypoint x="410" y="208"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Decide_Gateway_di" bpmnElement="Flow_Decide_Gateway"><di:waypoint x="510" y="208"/><di:waypoint x="600" y="208"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Low_di" bpmnElement="Flow_Low"><di:waypoint x="625" y="183"/><di:waypoint x="625" y="120"/><di:waypoint x="740" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_High_di" bpmnElement="Flow_High"><di:waypoint x="625" y="233"/><di:waypoint x="625" y="320"/><di:waypoint x="740" y="320"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Low_End_di" bpmnElement="Flow_Low_End"><di:waypoint x="840" y="120"/><di:waypoint x="930" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_High_End_di" bpmnElement="Flow_High_End"><di:waypoint x="840" y="320"/><di:waypoint x="930" y="320"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </bpmn:definitions>

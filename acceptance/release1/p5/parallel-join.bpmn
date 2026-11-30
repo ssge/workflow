@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P5" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_P5" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
     <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Fork</bpmn:outgoing></bpmn:startEvent>
     <bpmn:parallelGateway id="Fork"><bpmn:incoming>Flow_Start_Fork</bpmn:incoming><bpmn:outgoing>Flow_Fork_Left</bpmn:outgoing><bpmn:outgoing>Flow_Fork_Right</bpmn:outgoing></bpmn:parallelGateway>
@@ -16,4 +16,22 @@
     <bpmn:sequenceFlow id="Flow_Join_Increment" sourceRef="Join" targetRef="IncrementJoined"/>
     <bpmn:sequenceFlow id="Flow_Increment_End" sourceRef="IncrementJoined" targetRef="End"/>
   </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_P5">
+    <bpmndi:BPMNPlane id="BPMNPlane_P5" bpmnElement="__PROCESS_KEY__">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="100" y="190" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Fork_di" bpmnElement="Fork"><dc:Bounds x="210" y="183" width="50" height="50"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_Left_di" bpmnElement="Activity_Left"><dc:Bounds x="350" y="80" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_Right_di" bpmnElement="Activity_Right"><dc:Bounds x="350" y="280" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Join_di" bpmnElement="Join"><dc:Bounds x="540" y="183" width="50" height="50"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="IncrementJoined_di" bpmnElement="IncrementJoined"><dc:Bounds x="680" y="168" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_di" bpmnElement="End"><dc:Bounds x="860" y="190" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_Fork_di" bpmnElement="Flow_Start_Fork"><di:waypoint x="136" y="208"/><di:waypoint x="210" y="208"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Fork_Left_di" bpmnElement="Flow_Fork_Left"><di:waypoint x="235" y="183"/><di:waypoint x="235" y="120"/><di:waypoint x="350" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Fork_Right_di" bpmnElement="Flow_Fork_Right"><di:waypoint x="235" y="233"/><di:waypoint x="235" y="320"/><di:waypoint x="350" y="320"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Left_Join_di" bpmnElement="Flow_Left_Join"><di:waypoint x="450" y="120"/><di:waypoint x="565" y="120"/><di:waypoint x="565" y="183"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Right_Join_di" bpmnElement="Flow_Right_Join"><di:waypoint x="450" y="320"/><di:waypoint x="565" y="320"/><di:waypoint x="565" y="233"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Join_Increment_di" bpmnElement="Flow_Join_Increment"><di:waypoint x="590" y="208"/><di:waypoint x="680" y="208"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Increment_End_di" bpmnElement="Flow_Increment_End"><di:waypoint x="780" y="208"/><di:waypoint x="860" y="208"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </bpmn:definitions>

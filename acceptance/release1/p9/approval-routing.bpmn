@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_P9" targetNamespace="http://bpmn.io/schema/bpmn">
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_P9" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:process id="__PROCESS_KEY__" isExecutable="true">
     <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_Start_Task</bpmn:outgoing></bpmn:startEvent>
     <bpmn:userTask id="Activity_Approve"><bpmn:extensionElements><zeebe:userTask/><zeebe:formDefinition formId="Form_Approval"/></bpmn:extensionElements><bpmn:incoming>Flow_Start_Task</bpmn:incoming><bpmn:outgoing>Flow_Task_Route</bpmn:outgoing></bpmn:userTask>
@@ -23,4 +23,29 @@
     <bpmn:sequenceFlow id="Flow_Broad_End" sourceRef="Review" targetRef="EndReview"/>
     <bpmn:sequenceFlow id="Flow_Default_End" sourceRef="Default" targetRef="EndDefault"/>
   </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_P9">
+    <bpmndi:BPMNPlane id="BPMNPlane_P9" bpmnElement="__PROCESS_KEY__">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start"><dc:Bounds x="100" y="245" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_Approve_di" bpmnElement="Activity_Approve"><dc:Bounds x="220" y="223" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Route_di" bpmnElement="Route"><dc:Bounds x="410" y="238" width="50" height="50"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Approved_di" bpmnElement="Approved"><dc:Bounds x="580" y="40" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Rejected_di" bpmnElement="Rejected"><dc:Bounds x="580" y="160" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Review_di" bpmnElement="Review"><dc:Bounds x="580" y="280" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Default_di" bpmnElement="Default"><dc:Bounds x="580" y="400" width="100" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndApproved_di" bpmnElement="EndApproved"><dc:Bounds x="780" y="62" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndRejected_di" bpmnElement="EndRejected"><dc:Bounds x="780" y="182" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndReview_di" bpmnElement="EndReview"><dc:Bounds x="780" y="302" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EndDefault_di" bpmnElement="EndDefault"><dc:Bounds x="780" y="422" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_Task_di" bpmnElement="Flow_Start_Task"><di:waypoint x="136" y="263"/><di:waypoint x="220" y="263"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Route_di" bpmnElement="Flow_Task_Route"><di:waypoint x="320" y="263"/><di:waypoint x="410" y="263"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Approve_di" bpmnElement="Flow_Approve"><di:waypoint x="435" y="238"/><di:waypoint x="435" y="80"/><di:waypoint x="580" y="80"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Reject_di" bpmnElement="Flow_Reject"><di:waypoint x="460" y="250"/><di:waypoint x="520" y="200"/><di:waypoint x="580" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Broad_di" bpmnElement="Flow_Broad"><di:waypoint x="460" y="275"/><di:waypoint x="520" y="320"/><di:waypoint x="580" y="320"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Default_di" bpmnElement="Flow_Default"><di:waypoint x="435" y="288"/><di:waypoint x="435" y="440"/><di:waypoint x="580" y="440"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Approve_End_di" bpmnElement="Flow_Approve_End"><di:waypoint x="680" y="80"/><di:waypoint x="780" y="80"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Reject_End_di" bpmnElement="Flow_Reject_End"><di:waypoint x="680" y="200"/><di:waypoint x="780" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Broad_End_di" bpmnElement="Flow_Broad_End"><di:waypoint x="680" y="320"/><di:waypoint x="780" y="320"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Default_End_di" bpmnElement="Flow_Default_End"><di:waypoint x="680" y="440"/><di:waypoint x="780" y="440"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </bpmn:definitions>

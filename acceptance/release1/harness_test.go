@@ -389,6 +389,17 @@ func assertGeneratedBundle(t *testing.T, processKey string, files []File) {
 	if !ok || id != processKey {
 		t.Fatalf("generated process id = %q, want %q", id, processKey)
 	}
+	var bpmn string
+	for _, file := range files {
+		if strings.HasSuffix(file.Name, ".bpmn") {
+			bpmn = file.Content
+			break
+		}
+	}
+	if !strings.Contains(bpmn, "<bpmndi:BPMNDiagram") ||
+		!strings.Contains(bpmn, "<bpmndi:BPMNPlane") {
+		t.Fatalf("generated BPMN %q has no diagram interchange", id)
+	}
 	compileGeneratedBundle(t, files)
 }
 

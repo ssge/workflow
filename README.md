@@ -3,12 +3,13 @@
 A durable, API-first workflow engine in Go, with SQLite and PostgreSQL persistence.
 
 Beware:
-- fully AI coded. Start from docs if you want to whip your own.
-- Not yet fully feature complete (missing BPMN, DMN and forms primitives)
+- Fully AI coded. Start from /docs if you want to whip your own.
+- Not yet fully feature complete (missing many BPMN, DMN and forms primitives)
 
-What is it good for?
-- PoC & borrow ideas
-- serve as a solid base to build on - some solid testing including perf/load to allow AIs to build on top
+What is it good for then?
+- PoC
+- Borrow ideas
+- A good base to build on - some solid architecture & testing including perf/load to allow AIs to build on top
 
 **Run all native end-to-end (e2e) and integration tests:**
 

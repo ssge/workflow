@@ -61,8 +61,7 @@ add a port method only when a named scenario needs it.
 Separate **P** (public model behavior), **U** (pure component),
 **S** (store contract), **N** (native engine/transport) and **L** (later release)
 suites. Only the native harness can stop a runner, control leases, inject a
-transaction fault or inspect an internal work item. Do not require a Camunda
-deployment to expose our schema, operation API, journal, revision or clock.
+transaction fault or inspect an internal work item. 
 
 Portable scenario interface (language-neutral):
 
@@ -103,7 +102,7 @@ Report last observed state, handles and timeout on failure.
   Neither of the latter two is a pass. The R1 gate requires a green native
   matrix and a real reference comparison of deployment and observable
   outcomes; document differences, don't weaken assertions to match either
-  engine. Never label Camunda wire compatibility as an outcome. Nonportable
+  engine. Nonportable
   policies (fencing, replay via our key, late binding of reference-engine
   resources, resolved form view availability) are not shared guarantees.
 

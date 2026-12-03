@@ -58,7 +58,7 @@ and [release gates](delivery.md).
 ```
 
 Arrows denote calls, not requirements for separate hosts. Domain logic depends
-on values and port contracts, never on HTTP, SQL, a broker, a Camunda client,
+on values and port contracts, never on HTTP, SQL, a broker,
 a wall clock or a UI. No component reaches into another owner's tables.
 
 | Owner | Inputs -> outputs; boundary |
@@ -190,7 +190,7 @@ definition labels, not commands sent to runners.
 | 03 - Logical task service | Separate contract and ownership; in R1 co-locate it with the engine and share the unit of work. | A mandatory network hop/second DB would need a distributed consistency protocol for timer vs submit. A future physical split must preserve the same outcomes. |
 | 04 - Replaceable store | Choose one adapter at startup; run the same contract and acceptance suite against SQLite and PostgreSQL. SQLite may serialize writers; PostgreSQL may use row locks. | No dependency on `SKIP LOCKED`, advisory locks, JSON query dialects or broker ordering in the domain. No live cutover or conversion of existing data. |
 | 05 - Pin the whole bundle | Publish atomically, bind at start, never look up "latest" mid-instance. R3 migration is a separate explicit command. | Independent late binding of a form or decision would change a draining instance without an auditable migration. |
-| 06 - Profile, not emulation | Accept a named, tested subset; reject unsupported execution semantics at deployment. Portable tests describe outcomes, not engine internals. | Neither full BPMN/DMN coverage nor Camunda client/wire compatibility is claimed. Existing parsers/evaluators are replaceable behind the import/evaluation ports. |
+| 06 - Profile, not emulation | Accept a named, tested subset; reject unsupported execution semantics at deployment. Portable tests describe outcomes, not engine internals. | No full BPMN/DMN coverage is claimed. Existing parsers/evaluators are replaceable behind the import/evaluation ports. |
 | 07 - API first | UI, CLI and MCP use the same application APIs as other clients. No authentication or authorization in these releases. | No client-only mutation, direct SQL admin tools or privileged MCP bypass. Run only in a trusted environment until a security model is added. |
 | 08 - Internal transport | Component boundaries do not imply network boundaries. R1 requires no internal RPC protocol: ingress hands work to runners through the durable inbox, and task completion shares a transaction with timer cancellation and token movement. | gRPC is optional, not a prerequisite. Any future transport must preserve the same transaction and recovery guarantees. |
 | 09 - Go and GORM | Implement the engine in Go. Define the relational schema once in GORM, with ordered migrations tested on both drivers. Keep GORM models out of domain and HTTP contracts. | Do not maintain parallel SQL schemas, run unrestricted `AutoMigrate` on startup, or split the runtime across Go and Rust/FFI while transitions remain DB-bound. Use dialect-specific migration code only for invariants GORM cannot express portably. Revisit Rust only if replacing relational stepping (ADR 02) with a partitioned log/state machine or compiling the model/FEEL validator to client-side WASM (ADR 07). |

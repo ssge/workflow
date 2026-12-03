@@ -2,6 +2,14 @@
 
 A durable, API-first workflow engine in Go, with SQLite and PostgreSQL persistence.
 
+Beware:
+- fully AI coded. Start from docs if you want to whip your own.
+- Not yet fully feature complete (missing BPMN, DMN and forms primitives)
+
+What is it good for?
+- PoC & borrow ideas
+- serve as a solid base to build on - some solid testing including perf/load to allow AIs to build on top
+
 **Run all native end-to-end (e2e) and integration tests:**
 
 ```sh
@@ -10,8 +18,7 @@ make e2e
 
 This runs the R1 HTTP scenarios and AMQP command admission against the workflow
 server on random loopback ports, plus the Go tests and schema checks, on
-disposable local databases. No running workflow server, database URL, or
-Camunda installation is needed. Prerequisites: Make, Python 3, Go with CGO and
+disposable local databases. No running workflow server, or database URL is needed. Prerequisites: Make, Python 3, Go with CGO and
 a C compiler, local PostgreSQL server and client tools (`pg_config`, `initdb`,
 `pg_ctl`, `psql`), an AMQP 0-9-1 broker such as RabbitMQ, and Node.js 22.22+
 with npm. Set up the browser tests once with `make ui`, then install Chromium with

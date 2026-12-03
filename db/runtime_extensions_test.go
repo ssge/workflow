@@ -129,6 +129,10 @@ func testForkJoinRecords(t *testing.T, h *runtimeHarness) {
 		return tx.InsertJoinArrival(left)
 	}))
 	h.reopen(t)
+	wantError(t, h.store.WithTransaction(h.ctx, func(tx store.Tx) error {
+		_, err := tx.GetBranchActivation("not-a-parallel-branch")
+		return err
+	}), store.ErrNotFound)
 	dupIncoming := right
 	dupIncoming.IncomingFlowID = left.IncomingFlowID
 	dupBranch := left

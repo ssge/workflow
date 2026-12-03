@@ -6,11 +6,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	randv2 "math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,6 +22,15 @@ type PollConfig struct {
 	Interval time.Duration
 	Timeout  time.Duration
 	QueryLag time.Duration
+	Retry    *HTTPRetryConfig
+}
+
+type HTTPRetryConfig struct {
+	Attempts  int
+	BaseDelay time.Duration
+	MaxDelay  time.Duration
+	Seed      int64
+	Log       func(attempt, attempts int, method, path, outcome string, delay time.Duration)
 }
 
 func (c PollConfig) normalized() PollConfig {
@@ -39,6 +52,8 @@ type NativeDriver struct {
 	control NativeControl
 	poll    PollConfig
 	version string
+	retryMu sync.Mutex
+	retry   *randv2.Rand
 }
 
 type nativeOperation struct {
@@ -62,10 +77,29 @@ func NewNativeDriver(baseURL string, client *http.Client, version string, contro
 	if version == "" {
 		version = "unknown"
 	}
-	return &NativeDriver{
+	driver := &NativeDriver{
 		baseURL: strings.TrimRight(baseURL, "/"), client: client, control: control,
 		poll: poll.normalized(), version: version,
-	}, nil
+	}
+	if poll.Retry != nil {
+		retry := *poll.Retry
+		if retry.Attempts <= 0 {
+			retry.Attempts = 5
+		}
+		if retry.BaseDelay <= 0 {
+			retry.BaseDelay = 100 * time.Millisecond
+		}
+		if retry.MaxDelay <= 0 {
+			retry.MaxDelay = 2 * time.Second
+		}
+		if retry.MaxDelay < retry.BaseDelay {
+			retry.MaxDelay = retry.BaseDelay
+		}
+		driver.poll.Retry = &retry
+		seed := uint64(retry.Seed)
+		driver.retry = randv2.New(randv2.NewPCG(seed, seed>>1|1))
+	}
+	return driver, nil
 }
 
 func (d *NativeDriver) Backend() string { return "native" }
@@ -344,6 +378,36 @@ func (d *NativeDriver) getJSON(ctx context.Context, path string, target any) err
 }
 
 func (d *NativeDriver) request(ctx context.Context, method, path string, body []byte, key string) ([]byte, error) {
+	attempts := 1
+	if d.poll.Retry != nil {
+		attempts = d.poll.Retry.Attempts
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
+		response, status, err := d.requestAttempt(ctx, method, path, body, key)
+		retryable := retryableHTTPError(err, status)
+		if !retryable || attempt == attempts || ctx.Err() != nil {
+			return response, err
+		}
+		outcome := "client timeout"
+		if status != 0 {
+			outcome = fmt.Sprintf("HTTP %d", status)
+		}
+		delay := d.retryDelay(attempt)
+		if d.poll.Retry.Log != nil {
+			d.poll.Retry.Log(attempt, attempts, method, path, outcome, delay)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	panic("unreachable")
+}
+
+func (d *NativeDriver) requestAttempt(ctx context.Context, method, path string, body []byte, key string) ([]byte, int, error) {
 	var requestBody io.Reader
 	if body != nil {
 		requestBody = bytes.NewReader(body)
@@ -352,7 +416,7 @@ func (d *NativeDriver) request(ctx context.Context, method, path string, body []
 	defer cancel()
 	req, err := http.NewRequestWithContext(requestCtx, method, d.baseURL+path, requestBody)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -362,17 +426,49 @@ func (d *NativeDriver) request(ctx context.Context, method, path string, body []
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer resp.Body.Close()
-	response, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, err
+	response, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	closeErr := resp.Body.Close()
+	if readErr != nil {
+		return nil, resp.StatusCode, readErr
+	}
+	if closeErr != nil {
+		return nil, resp.StatusCode, closeErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d %s: %s", resp.StatusCode, path, strings.TrimSpace(string(response)))
+		return nil, resp.StatusCode, fmt.Errorf("HTTP %d %s: %s",
+			resp.StatusCode, path, strings.TrimSpace(string(response)))
 	}
-	return response, nil
+	return response, resp.StatusCode, nil
+}
+
+func retryableHTTPError(err error, status int) bool {
+	if err == nil {
+		return false
+	}
+	if status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout {
+		return true
+	}
+	var timeout net.Error
+	return errors.As(err, &timeout) && timeout.Timeout() || errors.Is(err, context.DeadlineExceeded)
+}
+
+func (d *NativeDriver) retryDelay(attempt int) time.Duration {
+	retry := d.poll.Retry
+	delay := retry.BaseDelay
+	for i := 1; i < attempt && delay < retry.MaxDelay; i++ {
+		if delay > retry.MaxDelay/2 {
+			delay = retry.MaxDelay
+		} else {
+			delay *= 2
+		}
+	}
+	minimum := delay / 2
+	d.retryMu.Lock()
+	jitter := d.retry.Uint64N(uint64(delay-minimum) + 1)
+	d.retryMu.Unlock()
+	return minimum + time.Duration(jitter)
 }
 
 func randomCommandKey() (string, error) {

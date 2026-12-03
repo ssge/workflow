@@ -19,9 +19,22 @@ order.
 | `SOAK_SEED` | `0` | Replay seed; `0` generates and logs a cryptographically random seed |
 | `SOAK_URL` | - | URL of an existing workflow server; client mode only |
 | `SOAK_CLIENT_ID` | - | Unique client-machine identifier; client mode only |
+| `SOAK_LOG_DIR` | `soak-logs` | Parent directory for rotating run and worker logs |
+| `SOAK_TEST_TIMEOUT` | `SOAK_MINUTES + 5` rounded up | Go test process timeout |
 
 Use a positive integer for `SOAK_WORKERS`. `SOAK_MINUTES` accepts a positive
 fractional value, which is useful for smoke checks.
+`make soak` and `make soak-client` derive `SOAK_TEST_TIMEOUT` as a five-minute
+buffer over the requested run duration, rounded up to whole minutes. Override
+it with a Go duration such as `SOAK_TEST_TIMEOUT=2h` when more shutdown or
+diagnostic time is needed.
+
+Soak requests retry transient client timeouts and HTTP `503`/`504` responses at
+most five times in total. The delay grows exponentially from 250 milliseconds
+up to two seconds and receives seeded 50-100% jitter, preventing synchronized
+retries across clients. Each retry logs its method, path, failed outcome and
+delay. Other status codes, terminal operation failures, and failures after the
+fifth attempt stop the client normally.
 
 ## Local mode
 
@@ -78,7 +91,9 @@ server to be ready before the run's readiness deadline.
 
 ## Logging and replay
 
-The runner logs:
+The terminal reports only the cumulative number of successfully completed
+test instances, periodically and at shutdown. The final line also prints the
+log directory. Detailed logs are written below `SOAK_LOG_DIR/<run-name>/`:
 
 - The master seed, worker count, and duration
 - Every worker's derived seed
@@ -86,6 +101,11 @@ The runner logs:
 - `ATTEMPT` and `SUCCESS` entries for deployments, starts, task queries,
   submissions, completions, and batches
 - The worker that requests cancellation after an error
+
+Each worker has its own log stream, rotated as `worker-XX-seed-0000.log`,
+`worker-XX-seed-0001.log`, and so on. Every file contains at most 1,000 lines.
+Retries and run-level cancellation details go into the separately rotated
+`run-*.log` stream.
 
 Preserve the log when a run fails. Re-run with the logged master seed, the same
 worker count, and the same client ID to replay that client's random sequence.

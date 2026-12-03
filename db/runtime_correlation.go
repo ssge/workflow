@@ -37,9 +37,11 @@ func (tx *runtimeTx) InsertMessageSubscription(in store.NewMessageSubscription) 
 
 func (tx *runtimeTx) FindActiveSubscription(name, key string) (store.MessageSubscription, error) {
 	var row MessageSubscription
-	err := tx.lock(tx.db, "").
-		Take(&row, "message_name = ? AND correlation_key = ? AND state = ?", name, key, store.SubscriptionActive).Error
-	return subscriptionValue(row), storeError(err)
+	err := readOne(tx.lock(tx.db, "").Where(
+		"message_name = ? AND correlation_key = ? AND state = ?",
+		name, key, store.SubscriptionActive,
+	), &row)
+	return subscriptionValue(row), err
 }
 
 func subscriptionValue(row MessageSubscription) store.MessageSubscription {

@@ -49,6 +49,17 @@ func (s *runtimeStore) WithTransaction(ctx context.Context, fn func(store.Tx) er
 	return s.transaction(ctx, func(tx *runtimeTx) error { return fn(tx) })
 }
 
+func readOne(query *gorm.DB, row any) error {
+	result := query.Limit(1).Find(row)
+	if err := storeError(result.Error); err != nil {
+		return err
+	}
+	if result.RowsAffected == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 // SQLite's BEGIN IMMEDIATE (configured by Open) already serializes writers.
 func (tx *runtimeTx) lock(q *gorm.DB, options string) *gorm.DB {
 	if tx.db.Dialector.Name() == "postgres" {
@@ -124,7 +135,7 @@ func (s *runtimeStore) Admit(ctx context.Context, in store.Admission) (store.Ope
 			}
 		} else {
 			row = Operation{}
-			if err := tx.db.Take(&row, "idempotency_key = ?", in.Key).Error; err != nil {
+			if err := readOne(tx.db.Where("idempotency_key = ?", in.Key), &row); err != nil {
 				return err
 			}
 			equal, err := sameCommand(operationValue(row).Command, in.Command)
@@ -146,8 +157,8 @@ func (s *runtimeStore) Admit(ctx context.Context, in store.Admission) (store.Ope
 
 func (tx *runtimeTx) GetOperation(id string) (store.Operation, error) {
 	var row Operation
-	err := tx.db.Take(&row, "operation_id = ?", id).Error
-	return operationValue(row), storeError(err)
+	err := readOne(tx.db.Where("operation_id = ?", id), &row)
+	return operationValue(row), err
 }
 
 func operationValue(row Operation) store.Operation {
@@ -295,8 +306,8 @@ func (s *runtimeStore) applyLeased(ctx context.Context, lease store.Lease, fn fu
 }
 
 func readLease(query *gorm.DB, row *WorkItem) error {
-	err := query.Take(row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	err := readOne(query, row)
+	if errors.Is(err, store.ErrNotFound) {
 		return store.ErrLeaseLost
 	}
 	return err

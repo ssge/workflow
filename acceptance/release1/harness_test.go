@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -505,6 +506,75 @@ func TestNativeDriverUsesOnlyPublicHTTPAPI(t *testing.T) {
 	}
 	if !driver.Capabilities()[CapabilityResolvedForm] {
 		t.Fatal("native driver should expose resolved task form views")
+	}
+}
+
+func TestNativeDriverRetryPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		statuses    []int
+		timeoutOnce bool
+		wantCalls   int
+		wantError   bool
+	}{
+		{name: "503 then success", statuses: []int{http.StatusServiceUnavailable, http.StatusAccepted}, wantCalls: 2},
+		{name: "504 then success", statuses: []int{http.StatusGatewayTimeout, http.StatusAccepted}, wantCalls: 2},
+		{name: "client timeout then success", timeoutOnce: true, statuses: []int{http.StatusAccepted}, wantCalls: 2},
+		{name: "fifth 503 fails", statuses: []int{503, 503, 503, 503, 503}, wantCalls: 5, wantError: true},
+		{name: "409 is not retried", statuses: []int{http.StatusConflict}, wantCalls: 1, wantError: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/deployments":
+					call := int(calls.Add(1))
+					if test.timeoutOnce && call == 1 {
+						time.Sleep(100 * time.Millisecond)
+						return
+					}
+					index := call - 1
+					if test.timeoutOnce {
+						index--
+					}
+					status := http.StatusAccepted
+					if index < len(test.statuses) {
+						status = test.statuses[index]
+					}
+					if status != http.StatusAccepted {
+						w.WriteHeader(status)
+						_, _ = w.Write([]byte(`{"error":{"code":"UNAVAILABLE","message":"try again"}}`))
+						return
+					}
+					writeJSONTest(w, `{"operationId":"op-retry","status":"PENDING"}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/v1/operations/op-retry":
+					writeJSONTest(w, `{"operationId":"op-retry","status":"SUCCEEDED","result":{"processKey":"retry","version":1}}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			client := server.Client()
+			client.Timeout = 25 * time.Millisecond
+			driver, err := NewNativeDriver(server.URL, client, "native-test", nil, PollConfig{
+				Interval: time.Millisecond,
+				Timeout:  time.Second,
+				Retry: &HTTPRetryConfig{
+					Attempts: 5, BaseDelay: time.Millisecond, MaxDelay: 2 * time.Millisecond, Seed: 7,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = driver.Deploy(context.Background(), nil)
+			if (err != nil) != test.wantError {
+				t.Fatalf("Deploy error = %v, wantError %v", err, test.wantError)
+			}
+			if got := int(calls.Load()); got != test.wantCalls {
+				t.Fatalf("deployment attempts = %d, want %d", got, test.wantCalls)
+			}
+		})
 	}
 }
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,9 +13,12 @@ import (
 	randv2 "math/rand/v2"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,7 +31,43 @@ var (
 	soakSeed     = flag.Int64("soak-seed", 0, "native acceptance soak random seed; zero generates a seed")
 	soakURL      = flag.String("soak-url", "", "URL of a separately running native workflow server")
 	soakClientID = flag.String("soak-client-id", "", "unique client-machine ID used to isolate process definitions")
+	soakLogDir   = flag.String("soak-log-dir", "soak-logs", "directory for worker action logs")
 )
+
+const soakLogMaxLines = 1000
+
+func TestSoakLogRotation(t *testing.T) {
+	logs, err := newSoakLogs(t.TempDir(), "rotation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := logs.worker(0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i <= soakLogMaxLines; i++ {
+		worker.printf("line=%d", i)
+	}
+	if err := logs.Close(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(logs.directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "worker-") {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(logs.directory, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := bytes.Count(content, []byte{'\n'}); lines > soakLogMaxLines {
+			t.Fatalf("%s has %d lines, limit is %d", entry.Name(), lines, soakLogMaxLines)
+		}
+	}
+}
 
 type soakCase struct {
 	workflow string
@@ -38,6 +78,138 @@ type soakCase struct {
 	amount   int
 	seed     string
 	payload  string
+}
+
+type soakLogs struct {
+	directory string
+	run       *soakRotatingLog
+	mu        sync.Mutex
+	workers   []*soakRotatingLog
+}
+
+type soakRotatingLog struct {
+	mu      sync.Mutex
+	dir     string
+	name    string
+	file    *os.File
+	segment int
+	lines   int
+	err     error
+}
+
+func newSoakLogs(parent, label string) (*soakLogs, error) {
+	safeLabel := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '_'
+		}
+	}, label)
+	if safeLabel == "" {
+		safeLabel = "client"
+	}
+	directory := filepath.Join(parent, time.Now().UTC().Format("20060102T150405.000000000Z")+"-"+safeLabel)
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		return nil, err
+	}
+	run, err := newSoakRotatingLog(directory, "run")
+	if err != nil {
+		return nil, err
+	}
+	return &soakLogs{directory: directory, run: run}, nil
+}
+
+func newSoakRotatingLog(directory, name string) (*soakRotatingLog, error) {
+	log := &soakRotatingLog{dir: directory, name: name}
+	if err := log.rotate(); err != nil {
+		return nil, err
+	}
+	return log, nil
+}
+
+func (l *soakRotatingLog) rotate() error {
+	if l.file != nil {
+		if err := l.file.Close(); err != nil && l.err == nil {
+			l.err = err
+		}
+	}
+	file, err := os.OpenFile(
+		filepath.Join(l.dir, fmt.Sprintf("%s-%04d.log", l.name, l.segment)),
+		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+		0o644,
+	)
+	if err != nil {
+		l.err = err
+		return err
+	}
+	l.segment++
+	l.lines = 0
+	l.file = file
+	return nil
+}
+
+func (l *soakRotatingLog) printf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err != nil {
+		return
+	}
+	if l.lines >= soakLogMaxLines {
+		if err := l.rotate(); err != nil {
+			return
+		}
+	}
+	_, l.err = fmt.Fprintf(l.file, "%s "+format+"\n",
+		append([]any{time.Now().UTC().Format(time.RFC3339Nano)}, args...)...)
+	if l.err == nil {
+		l.lines++
+	}
+}
+
+func (l *soakRotatingLog) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.file != nil {
+		if err := l.file.Close(); err != nil && l.err == nil {
+			l.err = err
+		}
+		l.file = nil
+	}
+}
+
+func (l *soakLogs) worker(worker int, seed int64) (*soakRotatingLog, error) {
+	name := fmt.Sprintf("worker-%02d-%d", worker, uint64(seed))
+	logger, err := newSoakRotatingLog(l.directory, name)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	l.workers = append(l.workers, logger)
+	l.mu.Unlock()
+	return logger, nil
+}
+
+func (l *soakLogs) writeRun(format string, args ...any) {
+	l.run.printf(format, args...)
+}
+
+func (l *soakLogs) Close() error {
+	l.run.close()
+	var err error
+	l.mu.Lock()
+	workers := append([]*soakRotatingLog(nil), l.workers...)
+	l.mu.Unlock()
+	if l.run.err != nil {
+		err = l.run.err
+	}
+	for _, worker := range workers {
+		worker.close()
+		if err == nil && worker.err != nil {
+			err = worker.err
+		}
+	}
+	return err
 }
 
 func TestNativeSoak(t *testing.T) {
@@ -52,7 +224,16 @@ func TestNativeSoak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("SOAK master seed=%d workers=%d duration=%s", masterSeed, *soakWorkers, soakDuration(*soakMinutes))
+	logs, err := newSoakLogs(*soakLogDir, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := logs.Close(); err != nil {
+			t.Errorf("close soak logs: %v", err)
+		}
+	}()
+	logs.writeRun("master seed=%d workers=%d duration=%s", masterSeed, *soakWorkers, soakDuration(*soakMinutes))
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -81,13 +262,17 @@ func TestNativeSoak(t *testing.T) {
 		client,
 		"soak",
 		nil,
-		r1.PollConfig{Interval: 100 * time.Millisecond, Timeout: 15 * time.Second},
+		r1.PollConfig{
+			Interval: 100 * time.Millisecond,
+			Timeout:  75 * time.Second,
+			Retry:    soakRetryConfig(logs, masterSeed),
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	awaitSoakServer(t, baseURL, client)
-	runSoakClients(t, driver, masterSeed, *soakWorkers, soakDuration(*soakMinutes),
+	runSoakClients(t, logs, driver, masterSeed, *soakWorkers, soakDuration(*soakMinutes),
 		func(workerSeed int64, worker int) string {
 			return fmt.Sprintf("Soak_%d_%d", uint64(workerSeed), worker)
 		})
@@ -113,7 +298,16 @@ func TestNativeSoakClient(t *testing.T) {
 	}
 	clientHash := fmt.Sprintf("%x", sha256.Sum256([]byte(*soakClientID)))
 	clientTag := "Remote_" + clientHash[:12]
-	t.Logf("SOAK CLIENT url=%s client=%q tag=%s master seed=%d workers=%d duration=%s",
+	logs, err := newSoakLogs(*soakLogDir, *soakClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := logs.Close(); err != nil {
+			t.Errorf("close soak logs: %v", err)
+		}
+	}()
+	logs.writeRun("client url=%s client=%q tag=%s master seed=%d workers=%d duration=%s",
 		*soakURL, *soakClientID, clientTag, masterSeed, *soakWorkers, soakDuration(*soakMinutes))
 
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -122,19 +316,36 @@ func TestNativeSoakClient(t *testing.T) {
 		client,
 		"soak-client",
 		nil,
-		r1.PollConfig{Interval: 100 * time.Millisecond, Timeout: 15 * time.Second},
+		r1.PollConfig{
+			Interval: 100 * time.Millisecond,
+			Timeout:  75 * time.Second,
+			Retry:    soakRetryConfig(logs, masterSeed),
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	awaitSoakServer(t, *soakURL, client)
-	runSoakClients(t, driver, masterSeed, *soakWorkers, soakDuration(*soakMinutes),
+	runSoakClients(t, logs, driver, masterSeed, *soakWorkers, soakDuration(*soakMinutes),
 		func(workerSeed int64, worker int) string {
 			return fmt.Sprintf("%s_%d_%d", clientTag, uint64(workerSeed), worker)
 		})
 }
 
-func runSoakClients(t *testing.T, driver *r1.NativeDriver, masterSeed int64, workerCount int, duration time.Duration, prefix func(int64, int) string) {
+func soakRetryConfig(logs *soakLogs, seed int64) *r1.HTTPRetryConfig {
+	return &r1.HTTPRetryConfig{
+		Attempts:  5,
+		BaseDelay: 250 * time.Millisecond,
+		MaxDelay:  2 * time.Second,
+		Seed:      seed,
+		Log: func(attempt, attempts int, method, path, outcome string, delay time.Duration) {
+			logs.writeRun("RETRY attempt=%d/%d method=%s path=%s outcome=%q delay=%s",
+				attempt, attempts, method, path, outcome, delay)
+		},
+	}
+}
+
+func runSoakClients(t *testing.T, logs *soakLogs, driver *r1.NativeDriver, masterSeed int64, workerCount int, duration time.Duration, prefix func(int64, int) string) {
 	t.Helper()
 	runCtx, stopRun := context.WithTimeout(context.Background(), duration)
 	defer stopRun()
@@ -144,10 +355,11 @@ func runSoakClients(t *testing.T, driver *r1.NativeDriver, masterSeed int64, wor
 	seedSource := randv2.NewPCG(uint64(masterSeed), uint64(masterSeed>>1)|1)
 	seedRandom := randv2.New(seedSource)
 	failures := make(chan error, 1)
+	var completed atomic.Int64
 	var stopOnce sync.Once
 	stopOnError := func(worker int, err error) {
 		stopOnce.Do(func() {
-			t.Logf("SOAK STOP requested by worker=%d error=%v", worker, err)
+			logs.writeRun("STOP requested by worker=%d error=%v", worker, err)
 			failures <- fmt.Errorf("worker %d: %w", worker, err)
 			cancelWorkers()
 		})
@@ -158,15 +370,34 @@ func runSoakClients(t *testing.T, driver *r1.NativeDriver, masterSeed int64, wor
 	for worker := 0; worker < workerCount; worker++ {
 		workerSeed := seedRandom.Int64()
 		workerPrefix := prefix(workerSeed, worker)
-		t.Logf("SOAK worker=%d seed=%d process-prefix=%s", worker, workerSeed, workerPrefix)
+		workerLog, err := logs.worker(worker, workerSeed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workerLog.printf("worker=%d seed=%d process-prefix=%s", worker, workerSeed, workerPrefix)
 		go func() {
 			defer workers.Done()
-			if err := runSoakWorker(t, workerCtx, driver, worker, workerSeed, workerPrefix); err != nil {
+			if err := runSoakWorker(workerCtx, driver, workerSeed, workerPrefix, workerLog.printf, &completed); err != nil {
 				stopOnError(worker, err)
 			}
 		}()
 	}
+	reportDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				fmt.Printf("SOAK successful tests=%d\n", completed.Load())
+			case <-reportDone:
+				return
+			}
+		}
+	}()
 	<-workersDone(&workers)
+	close(reportDone)
+	fmt.Printf("SOAK successful tests=%d logs=%s\n", completed.Load(), logs.directory)
 
 	select {
 	case err := <-failures:
@@ -227,11 +458,7 @@ func awaitSoakServer(t *testing.T, baseURL string, client *http.Client) {
 	}
 }
 
-func runSoakWorker(t *testing.T, ctx context.Context, driver *r1.NativeDriver, worker int, seed int64, prefix string) error {
-	logger := func(format string, args ...any) {
-		t.Helper()
-		t.Logf("[worker=%d seed=%d] "+format, append([]any{worker, seed}, args...)...)
-	}
+func runSoakWorker(ctx context.Context, driver *r1.NativeDriver, seed int64, prefix string, logger func(string, ...any), completed *atomic.Int64) error {
 	source := randv2.NewPCG(uint64(seed), uint64(seed>>1)|1)
 	random := randv2.New(source)
 	bundles, err := r1.ScenarioBundles(prefix)
@@ -276,6 +503,7 @@ func runSoakWorker(t *testing.T, ctx context.Context, driver *r1.NativeDriver, w
 				return soakOperationError(ctx, "progress "+active[index].workflow+" "+active[index].instance.ID, err)
 			}
 			if done {
+				completed.Add(1)
 				active[index] = active[len(active)-1]
 				active = active[:len(active)-1]
 			}

@@ -21,14 +21,14 @@ func (tx *runtimeTx) InsertUserTask(in store.NewUserTask) error {
 
 func (tx *runtimeTx) GetUserTask(id string) (store.UserTask, error) {
 	var row UserTask
-	err := tx.db.Take(&row, "task_id = ?", id).Error
-	return userTaskValue(row), storeError(err)
+	err := readOne(tx.db.Where("task_id = ?", id), &row)
+	return userTaskValue(row), err
 }
 
 func (tx *runtimeTx) GetUserTaskByActivation(id string) (store.UserTask, error) {
 	var row UserTask
-	err := tx.db.Take(&row, "activation_id = ?", id).Error
-	return userTaskValue(row), storeError(err)
+	err := readOne(tx.db.Where("activation_id = ?", id), &row)
+	return userTaskValue(row), err
 }
 
 func (tx *runtimeTx) ListUserTasks(query store.TaskQuery) ([]store.TaskRecord, error) {
@@ -146,13 +146,13 @@ func (tx *runtimeTx) InsertBoundaryTimer(in store.NewBoundaryTimer) error {
 
 func (tx *runtimeTx) GetBoundaryTimer(id string) (store.BoundaryTimer, error) {
 	var row BoundaryTimer
-	err := tx.db.Take(&row, "activation_id = ?", id).Error
+	err := readOne(tx.db.Where("activation_id = ?", id), &row)
 	return store.BoundaryTimer{
 		NewBoundaryTimer: store.NewBoundaryTimer{
 			ID: row.TimerID, ActivationID: row.ActivationID, ElementID: row.ElementID, DueAt: row.DueAt,
 		},
 		State: store.TimerState(row.State),
-	}, storeError(err)
+	}, err
 }
 
 func (tx *runtimeTx) TransitionBoundaryTimer(id string, next store.TimerState) error {
@@ -166,8 +166,8 @@ func (tx *runtimeTx) TransitionBoundaryTimer(id string, next store.TimerState) e
 
 func (tx *runtimeTx) EnqueueTimerWork(workID, activationID string) error {
 	var timer BoundaryTimer
-	if err := tx.lock(tx.db, "").Take(&timer, "activation_id = ?", activationID).Error; err != nil {
-		return storeError(err)
+	if err := readOne(tx.lock(tx.db.Where("activation_id = ?", activationID), ""), &timer); err != nil {
+		return err
 	}
 	if store.TimerState(timer.State) != store.TimerArmed {
 		return store.ErrConflict
@@ -190,17 +190,17 @@ func (tx *runtimeTx) CreateFork(in store.NewFork) error {
 
 func (tx *runtimeTx) GetFork(id string) (store.Fork, error) {
 	var row Fork
-	err := tx.db.Take(&row, "fork_id = ?", id).Error
+	err := readOne(tx.db.Where("fork_id = ?", id), &row)
 	return store.Fork{
 		NewFork: store.NewFork{ID: row.ForkID, InstanceID: row.InstanceID, SplitActivationID: row.SplitActivationID, JoinElementID: row.JoinElementID},
 		State:   store.ForkState(row.State),
-	}, storeError(err)
+	}, err
 }
 
 func (tx *runtimeTx) lockOpenFork(id string) error {
 	var row Fork
-	if err := tx.lock(tx.db, "").Select("fork_id", "state").Take(&row, "fork_id = ?", id).Error; err != nil {
-		return storeError(err)
+	if err := readOne(tx.lock(tx.db, "").Select("fork_id", "state").Where("fork_id = ?", id), &row); err != nil {
+		return err
 	}
 	if store.ForkState(row.State) != store.ForkOpen {
 		return store.ErrConflict
@@ -219,8 +219,8 @@ func (tx *runtimeTx) InsertBranchActivation(in store.BranchActivation) error {
 
 func (tx *runtimeTx) GetBranchActivation(id string) (store.BranchActivation, error) {
 	var out store.BranchActivation
-	err := tx.db.Model(&BranchActivation{}).Take(&out, "activation_id = ?", id).Error
-	return out, storeError(err)
+	err := readOne(tx.db.Model(&BranchActivation{}).Where("activation_id = ?", id), &out)
+	return out, err
 }
 
 func (tx *runtimeTx) InsertJoinArrival(in store.JoinArrival) error {
@@ -271,6 +271,6 @@ func (s *runtimeStore) RaiseIncident(ctx context.Context, lease store.Lease, in 
 
 func (tx *runtimeTx) GetIncident(instanceID string, revision int64) (store.Incident, error) {
 	var row Incident
-	err := tx.db.Take(&row, "instance_id = ? AND revision = ?", instanceID, revision).Error
-	return incidentValue(row), storeError(err)
+	err := readOne(tx.db.Where("instance_id = ? AND revision = ?", instanceID, revision), &row)
+	return incidentValue(row), err
 }

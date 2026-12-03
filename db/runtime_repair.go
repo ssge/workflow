@@ -8,14 +8,14 @@ import (
 
 func (tx *runtimeTx) GetInstanceForUpdate(id string) (store.Instance, error) {
 	var row Instance
-	err := tx.lock(tx.db, "").Take(&row, "instance_id = ?", id).Error
-	return instanceValue(row), storeError(err)
+	err := readOne(tx.lock(tx.db.Where("instance_id = ?", id), ""), &row)
+	return instanceValue(row), err
 }
 
 func (tx *runtimeTx) GetCurrentIncident(instanceID string) (store.Incident, error) {
 	var row Incident
-	err := tx.db.Where("instance_id = ?", instanceID).Order("revision DESC").Take(&row).Error
-	return incidentValue(row), storeError(err)
+	err := readOne(tx.db.Where("instance_id = ?", instanceID).Order("revision DESC"), &row)
+	return incidentValue(row), err
 }
 
 func incidentValue(row Incident) store.Incident {

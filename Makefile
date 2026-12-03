@@ -7,20 +7,24 @@ SOAK_MINUTES ?= 1
 SOAK_SEED ?= 0
 SOAK_URL ?=
 SOAK_CLIENT_ID ?=
+SOAK_LOG_DIR ?= soak-logs
+SOAK_TEST_TIMEOUT ?= $(shell awk 'BEGIN { m = $(SOAK_MINUTES) + 5; printf "%dm\n", int(m) < m ? int(m) + 1 : int(m) }')
 
 e2e: ui
 	python3 -B db/run_native_e2e.py
 
 soak: ui
-	go test -tags=e2e -race -count=1 -v -run '^TestNativeSoak$$' ./cmd/workflow -args \
-		-soak-workers=$(SOAK_WORKERS) -soak-minutes=$(SOAK_MINUTES) -soak-seed=$(SOAK_SEED)
+	go test -tags=e2e -race -count=1 -v -timeout=$(SOAK_TEST_TIMEOUT) -run '^TestNativeSoak$$' ./cmd/workflow -args \
+		-soak-workers=$(SOAK_WORKERS) -soak-minutes=$(SOAK_MINUTES) -soak-seed=$(SOAK_SEED) \
+		-soak-log-dir="$(SOAK_LOG_DIR)"
 
 soak-client: ui
 	@test -n "$(SOAK_URL)" || (echo "SOAK_URL is required" >&2; exit 2)
 	@test -n "$(SOAK_CLIENT_ID)" || (echo "SOAK_CLIENT_ID is required and must be unique per machine" >&2; exit 2)
-	go test -tags=e2e -race -count=1 -v -run '^TestNativeSoakClient$$' ./cmd/workflow -args \
+	go test -tags=e2e -race -count=1 -v -timeout=$(SOAK_TEST_TIMEOUT) -run '^TestNativeSoakClient$$' ./cmd/workflow -args \
 		-soak-url="$(SOAK_URL)" -soak-client-id="$(SOAK_CLIENT_ID)" \
-		-soak-workers=$(SOAK_WORKERS) -soak-minutes=$(SOAK_MINUTES) -soak-seed=$(SOAK_SEED)
+		-soak-workers=$(SOAK_WORKERS) -soak-minutes=$(SOAK_MINUTES) -soak-seed=$(SOAK_SEED) \
+		-soak-log-dir="$(SOAK_LOG_DIR)"
 
 build: ui
 	go build -o bin/ ./cmd/...

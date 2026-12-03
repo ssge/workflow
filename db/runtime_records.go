@@ -11,8 +11,8 @@ import (
 
 func (tx *runtimeTx) headForUpdate(key string) (DefinitionHead, error) {
 	var head DefinitionHead
-	err := tx.lock(tx.db, "").Take(&head, "process_key = ?", key).Error
-	return head, storeError(err)
+	err := readOne(tx.lock(tx.db.Where("process_key = ?", key), ""), &head)
+	return head, err
 }
 
 func (tx *runtimeTx) Publish(in store.Publication) (store.DefinitionRef, error) {
@@ -62,11 +62,11 @@ func (tx *runtimeTx) Publish(in store.Publication) (store.DefinitionRef, error) 
 
 func (tx *runtimeTx) GetDefinition(ref store.DefinitionRef) (store.Definition, error) {
 	var row Definition
-	err := tx.db.Take(&row, "process_key = ? AND version = ?", ref.ProcessKey, ref.Version).Error
+	err := readOne(tx.db.Where("process_key = ? AND version = ?", ref.ProcessKey, ref.Version), &row)
 	return store.Definition{
 		Ref: ref, ProfileRevision: row.ProfileRevision,
 		Sources: store.Array(row.Sources), Plan: store.Object(row.Plan), CreatedAt: row.CreatedAt,
-	}, storeError(err)
+	}, err
 }
 
 func (tx *runtimeTx) ListDefinitions(key string, afterVersion int64, limit int) ([]store.DefinitionVersion, error) {
@@ -91,8 +91,8 @@ func (tx *runtimeTx) ListDefinitions(key string, afterVersion int64, limit int) 
 
 func (tx *runtimeTx) GetHead(key string) (store.DefinitionRef, error) {
 	var row DefinitionHead
-	if err := tx.db.Take(&row, "process_key = ?", key).Error; err != nil {
-		return store.DefinitionRef{}, storeError(err)
+	if err := readOne(tx.db.Where("process_key = ?", key), &row); err != nil {
+		return store.DefinitionRef{}, err
 	}
 	return store.DefinitionRef{ProcessKey: row.ProcessKey, Version: row.Version}, nil
 }
@@ -138,8 +138,8 @@ func (tx *runtimeTx) CreateInstanceAtHead(in store.InstanceStart) (store.Instanc
 
 func (tx *runtimeTx) GetInstance(id string) (store.Instance, error) {
 	var row Instance
-	err := tx.db.Take(&row, "instance_id = ?", id).Error
-	return instanceValue(row), storeError(err)
+	err := readOne(tx.db.Where("instance_id = ?", id), &row)
+	return instanceValue(row), err
 }
 
 func instanceValue(row Instance) store.Instance {
@@ -174,20 +174,20 @@ func (tx *runtimeTx) insertTransition(id string, revision int64, entry store.Jou
 
 func (tx *runtimeTx) GetTransition(id string, revision int64) (store.Transition, error) {
 	var row Transition
-	err := tx.db.Take(&row, "instance_id = ? AND revision = ?", id, revision).Error
+	err := readOne(tx.db.Where("instance_id = ? AND revision = ?", id, revision), &row)
 	return store.Transition{
 		InstanceID: row.InstanceID, Revision: row.Revision,
 		JournalEntry: store.JournalEntry{Kind: store.TransitionKind(row.Kind), ElementID: row.ElementID, AtMS: row.AtMS},
-	}, storeError(err)
+	}, err
 }
 
 func (tx *runtimeTx) GetActivation(id string) (store.Activation, error) {
 	var row Activation
-	err := tx.db.Take(&row, "activation_id = ?", id).Error
+	err := readOne(tx.db.Where("activation_id = ?", id), &row)
 	return store.Activation{
 		ID: row.ActivationID, InstanceID: row.InstanceID, TokenID: row.TokenID, ElementID: row.ElementID,
 		State: store.ActivationState(row.State),
-	}, storeError(err)
+	}, err
 }
 
 func (tx *runtimeTx) InsertActivation(in store.Activation) error {

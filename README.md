@@ -9,7 +9,7 @@ Beware:
 What is it good for then?
 - PoC
 - Borrow ideas
-- A good base to build on - some solid architecture & e2e testing including perf/load to allow AIs to build on top
+- A good start to allow AIs to build upon: decent architecture, good start of e2e testing, some perf/load/soak testing
 
 **Run all native end-to-end (e2e) and integration tests:**
 
